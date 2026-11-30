@@ -1,0 +1,11 @@
+/** Speech layer: Hindi recognition and synthesis, earcons and capability checks behind small injectable APIs. */
+export { getCapabilities, onConnectivityChange } from './capabilities'
+export { createEarconPlayer, playEarcon } from './earcons'
+export type { EarconPlayer } from './earcons'
+export type { SpeechEnv } from './env'
+export { createRecognizer, DEFAULT_LISTEN_TIMEOUT_MS } from './recognizer'
+export type { ListenOptions, Recognizer } from './recognizer'
+export { createSynthesizer, pickHindiVoice, splitSentences } from './synthesizer'
+export type { Synthesizer } from './synthesizer'
+export { VoiceController } from './voice'
+export type { VoiceControllerDeps, VoiceSnapshot } from './voice'

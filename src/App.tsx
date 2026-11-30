@@ -1,0 +1,168 @@
+import { BookOpen, House, MicOff, Settings as Gear, TriangleAlert, Users, VolumeX, WifiOff, type LucideIcon } from 'lucide-react'
+import { useEffect, useRef, type ReactNode } from 'react'
+import type { AppApi, View } from './contracts'
+import type { AppStore } from './ui/appStore'
+import { ErrorBoundary } from './ui/ErrorBoundary'
+import { Action, T } from './ui/parts'
+import { Books } from './ui/screens/Books'
+import { Home } from './ui/screens/Home'
+import { Meeting } from './ui/screens/Meeting'
+import { Passbook } from './ui/screens/Passbook'
+import { Settings } from './ui/screens/Settings'
+import { AppProvider, useApp } from './ui/store'
+import { VoiceDock } from './ui/VoiceDock'
+
+const SCREENS: Record<View, () => ReactNode> = { home: Home, meeting: Meeting, books: Books, passbook: Passbook, settings: Settings }
+
+const NAV: { view: View; hi: string; en: string; icon: LucideIcon }[] = [
+  { view: 'home', hi: 'होम', en: 'Home', icon: House },
+  { view: 'meeting', hi: 'बैठक', en: 'Meeting', icon: Users },
+  { view: 'books', hi: 'बही', en: 'Books', icon: BookOpen },
+  { view: 'settings', hi: 'सेटिंग', en: 'Settings', icon: Gear },
+]
+
+interface Notice {
+  icon: LucideIcon
+  hi: string
+  en: string
+  retry?: boolean
+}
+
+/** The one thing most worth explaining right now, if anything is wrong. */
+function voiceNotice({ voice, settings }: AppApi): Notice | null {
+  const { caps, lastError, hasHindiVoice } = voice
+  if (settings.forceKeypad) return null
+  if (!caps.secureContext) {
+    return {
+      icon: MicOff,
+      hi: 'माइक के लिए localhost या https पर खोलिए। अभी कीपैड या लिखकर चलाइए।',
+      en: 'Browsers allow the mic only on localhost or https. Use the keypad or type for now.',
+    }
+  }
+  if (!caps.recognition || lastError === 'unsupported') {
+    return {
+      icon: MicOff,
+      hi: 'इस ब्राउज़र में आवाज़ पहचान नहीं है। Chrome में खोलिए, या कीपैड या लिखकर चलाइए।',
+      en: 'This browser has no voice recognition. Open it in Chrome, or use the keypad or type.',
+    }
+  }
+  if (!caps.online) {
+    return { icon: WifiOff, hi: 'ऑफ़लाइन: कीपैड मोड', en: 'Offline: keypad mode. Your books are safe on this phone.' }
+  }
+  if (lastError === 'not-allowed' || lastError === 'service-not-allowed') {
+    return {
+      icon: MicOff,
+      hi: 'माइक की अनुमति नहीं है। ब्राउज़र में अनुमति देकर फिर कोशिश कीजिए।',
+      en: 'The microphone is blocked. Allow it in the browser, then try again.',
+      retry: true,
+    }
+  }
+  if (!hasHindiVoice) {
+    return { icon: VolumeX, hi: 'हिंदी आवाज़ नहीं मिली: जवाब लिखकर दिखेंगे', en: 'No Hindi voice on this device: replies appear as text.' }
+  }
+  return null
+}
+
+function Banners() {
+  const app = useApp()
+  const notice = voiceNotice(app)
+  return (
+    <>
+      {app.practice && (
+        <div className="no-print flex items-center gap-2 bg-gold-soft px-4 py-2 text-base leading-tight font-semibold">
+          <span className="flex-1" role="status">
+            <T hi="अभ्यास बही: असली बही नहीं बदलेगी" en={app.demoNote ? `Demo: ${app.demoNote}` : 'Practice books: the real books are untouched'} />
+          </span>
+          <Action
+            hi={app.demoRunning ? 'रोकें' : 'बाहर आएँ'}
+            en={app.demoRunning ? 'Stop' : 'Exit'}
+            onClick={app.demoRunning ? app.stopDemo : app.exitPractice}
+          />
+        </div>
+      )}
+      {app.storageNotice && (
+        <p role="alert" className="no-print flex items-center gap-2 bg-bad-soft px-4 py-2 text-base leading-tight font-semibold">
+          <TriangleAlert aria-hidden className="size-6 shrink-0 text-bad" />
+          {app.storageNotice === 'unsaved' ? (
+            <T
+              hi="यह ब्राउज़र बही सहेज नहीं पा रहा। सेटिंग से बैकअप लीजिए।"
+              en="This browser is not saving the books. Export a backup from Settings."
+            />
+          ) : (
+            <T
+              hi="सहेजी हुई बही पढ़ी नहीं गई, इसलिए नमूना बही खुली है। सेटिंग से बैकअप वापस लाइए।"
+              en="The saved books could not be read, so sample books are open. Restore a backup in Settings."
+            />
+          )}
+        </p>
+      )}
+      {notice && (
+        <div role="status" className="no-print flex items-center gap-2 border-b border-line bg-card px-4 py-2 text-base leading-tight font-semibold">
+          <notice.icon aria-hidden className="size-6 shrink-0 text-gold" />
+          <span className="flex-1">
+            <T hi={notice.hi} en={notice.en} />
+          </span>
+          {notice.retry && <Action hi="फिर कोशिश" en="Retry" onClick={app.micTap} />}
+        </div>
+      )}
+    </>
+  )
+}
+
+function Shell() {
+  const { ledger, view, setView, passbookMemberId, card, engine } = useApp()
+  const { group } = ledger
+  const Screen = SCREENS[view]
+  const main = useRef<HTMLElement>(null)
+  useEffect(() => {
+    if (main.current) main.current.scrollTop = 0
+  }, [view, passbookMemberId, card, engine.mode.kind])
+
+  return (
+    <div className="app-shell mx-auto flex h-dvh max-w-[480px] flex-col bg-bg min-[520px]:border-x min-[520px]:border-line">
+      <header className="bg-navy px-4 py-2 text-white">
+        <h1 className="text-xl leading-tight font-extrabold">
+          बोलती बही <span className="text-base font-semibold opacity-80">Bolti Bahi</span>
+        </h1>
+        <p className="text-sm leading-tight opacity-90">
+          <T hi={`${group.name}, ${group.village}`} en={`${group.nameLatin}, ${group.villageLatin}`} />
+        </p>
+      </header>
+      <Banners />
+      <main ref={main} className="min-h-0 flex-1 overflow-y-auto p-4">
+        <Screen />
+      </main>
+      {view !== 'books' && view !== 'settings' && <VoiceDock />}
+      <nav aria-label="मुख्य (main)" className="no-print grid grid-cols-4 border-t border-line bg-card">
+        {NAV.map(({ view: target, hi, en, icon: Icon }) => {
+          const current = target === view || (view === 'passbook' && target === 'home')
+          return (
+            <button
+              key={target}
+              type="button"
+              aria-current={current ? 'page' : undefined}
+              onClick={() => setView(target)}
+              className={`flex min-h-14 flex-col items-center justify-center text-sm leading-tight font-semibold ${
+                current ? 'border-t-4 border-gold text-navy' : 'border-t-4 border-transparent text-muted'
+              }`}
+            >
+              <Icon aria-hidden className="size-6" />
+              <T hi={hi} en={en} />
+            </button>
+          )
+        })}
+      </nav>
+    </div>
+  )
+}
+
+/** Tests pass their own store. */
+export default function App({ store }: { store?: AppStore }) {
+  return (
+    <ErrorBoundary>
+      <AppProvider store={store}>
+        <Shell />
+      </AppProvider>
+    </ErrorBoundary>
+  )
+}

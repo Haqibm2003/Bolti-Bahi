@@ -1,0 +1,97 @@
+# बोलती बही · Bolti Bahi — the ledger that speaks
+
+A voice-first ledger for India's women's self-help groups. One shared phone sits in the middle of the circle; each woman speaks her own entry in Hindi, hears it read back with her new balance, and says "हाँ" to save it. At the close the app states the cash that should be in the box and the treasurer counts it aloud, so a gap is caught the same afternoon. Minutes, ledgers and a bank-ready summary write themselves.
+
+Built for *India Runs on Voice* (Scaler × Wispr Flow), small business track.
+
+## Run it
+
+```bash
+docker compose up --build
+```
+
+Open <http://localhost:3000>. No keys, no environment variables, no backend: the app is static files served by nginx, and all data stays in the browser.
+
+Without Docker:
+
+```bash
+npm ci
+npm run dev        # http://localhost:5173
+npm test           # unit + end-to-end tests
+npm run build      # type-check and production build
+```
+
+The microphone needs Chrome or Edge (Android or desktop) on `localhost` or HTTPS. Every flow also works without a microphone:
+
+- **Type instead of speaking**: the "लिखें · Type" button next to the mic runs typed text through the same pipeline as speech. Hindi in Devanagari or Latin letters, English, or a mix all work.
+- **Demo meeting**: "डेमो बैठक देखें" on the home screen plays a scripted meeting through the real parser and engine: a correction, a mixed-language entry, a loan approval, an absence, and a short cash count that replays every entry. It runs on practice books, so the group's real books are never touched.
+- **Keypad**: the "कीपैड · Keypad" button, or automatically after two failed tries or when there is no microphone, network or speech support.
+- **English captions**: on by default, under every Hindi line.
+
+## Try these lines
+
+| Say | What happens |
+|---|---|
+| बैठक शुरू करो | Opens today's meeting and says the cash in the box |
+| सविता, बचत सौ, किस्त पाँच सौ | Reads back "…कर्ज़ बाकी 3,500। सही है?" |
+| हाँ / नहीं | Saves with a chime / asks what to change |
+| Savita saving hundred, installment five hundred | Same entry, mixed Hindi–English |
+| रेखा को पाँच हज़ार का कर्ज़ | Loan, after the group approves aloud |
+| गीता नहीं आई | Marks her absent |
+| सविता का हिसाब बताओ | Opens her passbook and reads her balance |
+| पिछला हटाओ | Undoes the last entry |
+| फिर से बोलो / मदद | Repeats the last line / lists what you can say |
+| बैठक बंद करो | Totals, expected cash, "गिनकर बताइए" |
+| पेटी में चार सौ | Counted cash: "हिसाब मिल गया", or the difference and a replay of every entry |
+
+Numbers work as digits or words, including डेढ़, ढाई, साढ़े, सवा and पौने ("ढाई सौ" = 250). Names are matched only against the group's member list and are spelling-proof ("Sabita" = Savita); when two names are equally close the app asks "सविता देवी या सरिता देवी?".
+
+## When things go wrong
+
+| Situation | Behaviour |
+|---|---|
+| Noise, two people talking | Listens only after a tap or a question, never while it speaks |
+| Silence for 6 seconds | "आवाज़ नहीं आई, फिर से बोलिए।" |
+| Part of a sentence lost | Asks only for that part: "कितनी बचत?" |
+| Two failed tries | Opens a large keypad for that field |
+| Unusual amount | "5,000 रुपये, पक्का?" before the read-back |
+| Repayment larger than the loan | States the loan left and asks again |
+| Cash does not match | States the difference and replays every entry |
+| No network, microphone or Hindi voice | Explains why and keeps working with keypad or typing |
+
+The app never stores audio. Only confirmed entries are saved, on the device, with validated JSON export and import for backup. While someone speaks, the browser's own recogniser hears her; Chrome uses Google's online service for this. The app itself opens and works offline with the keypad.
+
+## How it is built
+
+```
+src/
+  contracts.ts      shared types: the seam between every module
+  nlu/              Hindi/English language understanding (pure functions)
+  engine/           dialogue state machine: step(state, ledger, input) → output (pure)
+  domain/           ledger maths, seed data, storage, minutes and bank reports
+  speech/           Web Speech API adapters, half-duplex voice controller, earcons
+  ui/               app store (plain TypeScript) and React screens
+docs/SPEC.md        the behaviour spec the code and tests follow
+```
+
+- **Language understanding** (`src/nlu`): transliterates Devanagari to Latin and maps both scripts to one phonetic key, so spelling and script don't matter. A number grammar covers every Hindi number word 1–99, सौ/हज़ार/लाख, fractions and English number words. Intents follow a fixed precedence (for example "गीता नहीं आई" is an absence, never a "no"). It is rule-based on purpose: no model, no key, no cost, the same answer every time.
+- **Dialogue engine** (`src/engine`): a pure state machine. Every input (speech, typing, keypad, taps, silence, speech errors) goes through `step()`, which returns the new ledger, the lines to speak in Hindi with English captions, and UI hints. Nothing touches the ledger without a confirmation, and every change is undoable.
+- **Speech** (`src/speech`): wraps the browser's speech recognition (Hindi, India, N-best alternatives) and synthesis behind small interfaces, strictly half-duplex, with Web Audio earcons. Swapping in another recognizer means replacing one adapter.
+- **Domain** (`src/domain`): integer-rupee ledger maths, a seeded demo group with a consistent four-week history, versioned local storage with a validated import, and Hindi/English reports. The bank summary checks the five habits banks look for (Panchasutra).
+
+## What it depends on
+
+| Part | Today | If it gets costly or stops working |
+|---|---|---|
+| Speech recognition | Browser Web Speech API (Hindi, India): free, no key | Swap the adapter for an open Indian-language model (such as AI4Bharat's) or Bhashini; keypad and typing already work without it |
+| Hindi voice | The browser's text-to-speech | On-screen captions; the synthesizer is a second adapter |
+| Understanding | Own rule-based parser | Runs offline, no external dependency |
+| Hosting and data | Static files (nginx in Docker); data on the device | Any static host; optional on-demand GitHub Pages workflow in `.github/workflows/pages.yml` |
+
+## Tests
+
+`npm test` runs 313 tests: every module, whole meetings through the real parser and engine with exact Hindi lines and cash maths, a meeting run by touch alone in a simulated browser, and 6,000 random turns that must never crash, overpay a loan, or leave books that cannot be saved and reloaded. CI (`.github/workflows/ci.yml`) runs lint, tests and the build, then starts the Docker image and checks that port 3000 serves the app.
+
+## License
+
+MIT

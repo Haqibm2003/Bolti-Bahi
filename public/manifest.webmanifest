@@ -1,0 +1,13 @@
+{
+  "name": "बोलती बही · Bolti Bahi",
+  "short_name": "बोलती बही",
+  "description": "A voice-first ledger for women's self-help groups.",
+  "lang": "hi",
+  "start_url": ".",
+  "scope": ".",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#F8FAFC",
+  "theme_color": "#0F172A",
+  "icons": [{ "src": "favicon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }]
+}

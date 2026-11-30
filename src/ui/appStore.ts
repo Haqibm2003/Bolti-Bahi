@@ -1,0 +1,277 @@
+/**
+ * The app's state and its one pipeline: input → engine → books → speech → (maybe) listen.
+ * Plain TypeScript, so the whole app can be tested without React or a browser.
+ */
+import type { AppApi, Draft, EngineInput, LedgerState, MemberId, Say, Settings, TapAction, TranscriptLine, View } from '../contracts'
+import { num, todayISO } from '../domain/format'
+import { createSeed } from '../domain/seed'
+import {
+  exportLedger,
+  importLedger,
+  loadSettings,
+  normalizeSettings,
+  readLedger,
+  saveLedger,
+  saveSettings,
+  type StorageLike,
+} from '../domain/storage'
+import { initialEngine, step } from '../engine'
+import { parseBest } from '../nlu'
+import { playEarcon, VoiceController } from '../speech'
+import { DEMO_SCRIPT } from './demoScript'
+
+type ActionName = {
+  [K in keyof AppApi]: AppApi[K] extends (...args: never[]) => unknown ? K : never
+}[keyof AppApi]
+
+export type AppActions = Pick<AppApi, ActionName>
+export type AppState = Omit<AppApi, ActionName | 'voice'>
+
+export interface AppStoreDeps {
+  voice?: VoiceController
+  storage?: StorageLike | null
+  wait?: (ms: number) => Promise<void>
+}
+
+const MAX_TRANSCRIPT = 80
+/** After this many failed tries the app stops re-opening the microphone by itself. */
+const MAX_AUTO_RETRIES = 2
+
+const TAP_WORDS: Record<TapAction, string> = {
+  yes: 'हाँ',
+  no: 'नहीं',
+  cancel: 'रद्द करो',
+  repeat: 'फिर से बोलो',
+  help: 'मदद',
+  start: 'बैठक शुरू करो',
+  close: 'बैठक बंद करो',
+  undo: 'पिछला हटाओ',
+}
+
+/** randomUUID needs a secure context; a phone on a plain http address still needs ids. */
+function newId(): string {
+  return (
+    globalThis.crypto?.randomUUID?.() ?? `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`
+  )
+}
+
+export class AppStore {
+  readonly voice: VoiceController
+  readonly actions: AppActions
+  readonly #storage: StorageLike | null | undefined
+  readonly #wait: (ms: number) => Promise<void>
+  readonly #listeners = new Set<() => void>()
+  #state: AppState
+  /** The group's own books while the practice books are on screen. */
+  #realLedger: LedgerState | null = null
+  /** Bumped by every new turn, so a finished older turn never opens the microphone. */
+  #turn = 0
+  #demoId = 0
+
+  constructor({ voice, storage, wait }: AppStoreDeps = {}) {
+    this.voice = voice ?? new VoiceController()
+    this.#storage = storage
+    this.#wait = wait ?? ((ms) => new Promise((done) => setTimeout(done, ms)))
+    const loaded = readLedger(storage)
+    this.#state = {
+      ledger: loaded.state,
+      engine: initialEngine(loaded.state),
+      view: 'home',
+      passbookMemberId: null,
+      transcript: [],
+      card: null,
+      keypad: null,
+      settings: loadSettings(storage),
+      demoRunning: false,
+      demoNote: null,
+      practice: false,
+      storageNotice: loaded.status === 'unavailable' ? 'unsaved' : loaded.status === 'unreadable' ? 'unreadable' : null,
+    }
+    this.actions = this.#createActions()
+  }
+
+  readonly getSnapshot = (): AppState => this.#state
+
+  readonly subscribe = (listener: () => void): (() => void) => {
+    this.#listeners.add(listener)
+    return () => this.#listeners.delete(listener)
+  }
+
+  /** Runs one input through the engine; resolves when the reply has been spoken. */
+  async dispatch(input: EngineInput): Promise<void> {
+    const turn = ++this.#turn
+    const before = this.#state
+    const now = new Date()
+    const out = step(before.engine, before.ledger, input, {
+      now: now.toISOString(),
+      today: todayISO(now),
+      newId,
+      parse: parseBest,
+    })
+    const started = out.ledger.meetings.length > before.ledger.meetings.length
+    this.#update({
+      engine: out.engine,
+      ledger: out.ledger,
+      card: out.card === undefined ? before.card : out.card,
+      keypad: out.keypad,
+      view: out.view ?? (out.card ? 'meeting' : before.view),
+      passbookMemberId: out.passbookMemberId ?? before.passbookMemberId,
+      transcript: [
+        ...(started ? [] : before.transcript),
+        ...this.#heard(input, now),
+        ...out.say.map((line): TranscriptLine => ({ who: 'app', ...line, at: now.toISOString() })),
+      ].slice(-MAX_TRANSCRIPT),
+    })
+    if (out.ledger !== before.ledger) this.#save()
+    if (out.earcon) playEarcon(out.earcon)
+
+    await this.voice.speak(out.say, this.#state.settings.speechRate)
+    if (turn === this.#turn && this.#shouldListen(input, out.expectsReply)) void this.#listen()
+  }
+
+  #shouldListen(input: EngineInput, expectsReply: boolean): boolean {
+    const { settings, engine, keypad } = this.#state
+    const { caps } = this.voice.getSnapshot()
+    const ready = caps.recognition && caps.secureContext && caps.online && !settings.forceKeypad && !keypad
+    if (!ready || engine.failures >= MAX_AUTO_RETRIES || input.kind === 'speechError') return false
+    if (input.kind === 'utterance' && input.source === 'demo') return false
+    const byVoice = input.kind === 'silence' || (input.kind === 'utterance' && input.source === 'voice')
+    if (expectsReply) return byVoice || settings.handsFree
+    return settings.handsFree && input.kind !== 'silence' && engine.mode.kind !== 'idle'
+  }
+
+  async #listen(): Promise<void> {
+    const turn = ++this.#turn
+    const outcome = await this.voice.listen()
+    if (turn !== this.#turn) return
+    if (outcome.kind === 'result') {
+      await this.dispatch({ kind: 'utterance', alternatives: outcome.alternatives, source: 'voice' })
+    } else if (outcome.kind === 'silence') {
+      await this.dispatch({ kind: 'silence' })
+    } else if (outcome.error !== 'aborted') {
+      await this.dispatch({ kind: 'speechError', error: outcome.error })
+    }
+  }
+
+  /** What the member said or tapped, as a transcript line. */
+  #heard(input: EngineInput, now: Date): TranscriptLine[] {
+    let hi = ''
+    if (input.kind === 'utterance') hi = input.alternatives[0] ?? ''
+    else if (input.kind === 'tap') hi = TAP_WORDS[input.action]
+    else if (input.kind === 'keypad') hi = input.amount !== undefined ? num(input.amount) : this.#nameOf(input.memberId)
+    else if (input.kind === 'form') hi = `${this.#nameOf(input.draft.memberId)} (कीपैड)`
+    return hi ? [{ who: 'member', hi, en: '', at: now.toISOString() }] : []
+  }
+
+  #nameOf(id: MemberId | undefined): string {
+    return this.#state.ledger.group.members.find((m) => m.id === id)?.name ?? ''
+  }
+
+  #save(): void {
+    if (this.#state.practice) return
+    const saved = saveLedger(this.#state.ledger, this.#storage)
+    if (!saved) this.#update({ storageNotice: 'unsaved' })
+    else if (this.#state.storageNotice === 'unsaved') this.#update({ storageNotice: null })
+  }
+
+  /** Swaps in other books and starts a fresh conversation. */
+  #open(ledger: LedgerState, patch: Partial<AppState> = {}): void {
+    this.#turn++
+    this.voice.stopListening()
+    this.voice.cancelSpeech()
+    this.#update({ ledger, engine: initialEngine(ledger), transcript: [], card: null, keypad: null, passbookMemberId: null, ...patch })
+  }
+
+  async #playDemo(): Promise<void> {
+    const id = ++this.#demoId
+    this.#realLedger ??= this.#state.ledger
+    this.#open(createSeed(), { practice: true, demoRunning: true, view: 'meeting' })
+    for (const line of DEMO_SCRIPT) {
+      this.#update({ demoNote: line.note, view: 'meeting' })
+      await this.#wait(900)
+      if (id !== this.#demoId) return
+      const shown = this.#state.transcript.length
+      const reply = this.dispatch({ kind: 'utterance', alternatives: [line.say], source: 'demo' })
+      const words = this.#state.transcript.slice(shown).reduce((n, l) => n + l.hi.length, 0)
+      // Without a Hindi voice, leave the captions up long enough to read.
+      await Promise.all([reply, this.#wait(Math.min(900 + words * 35, 6000))])
+      if (id !== this.#demoId) return
+    }
+    this.#update({ demoRunning: false, demoNote: null })
+  }
+
+  #stopDemo(): void {
+    if (!this.#state.demoRunning) return
+    this.#demoId++
+    this.voice.cancelSpeech()
+    this.#update({ demoRunning: false, demoNote: null })
+  }
+
+  #createActions(): AppActions {
+    /** A person took over: stop the demo and anything being said or heard, then act. */
+    const act = (input: EngineInput) => {
+      this.#stopDemo()
+      this.voice.stopListening()
+      this.voice.cancelSpeech()
+      void this.dispatch(input)
+    }
+    return {
+      setView: (view: View) => this.#update({ view }),
+      openPassbook: (memberId) => this.#update({ view: 'passbook', passbookMemberId: memberId }),
+      micTap: () => {
+        this.#stopDemo()
+        const { status } = this.voice
+        if (status === 'listening') {
+          this.#turn++
+          this.voice.stopListening()
+        } else if (status !== 'thinking') {
+          this.voice.cancelSpeech()
+          void this.#listen()
+        }
+      },
+      submitText: (text) => {
+        if (text.trim()) act({ kind: 'utterance', alternatives: [text.trim()], source: 'text' })
+      },
+      tap: (action) => act({ kind: 'tap', action }),
+      keypadSubmit: (input) => act({ kind: 'keypad', ...input }),
+      submitForm: (draft: Draft) => act({ kind: 'form', draft }),
+      speakLines: (lines: Say[]) => {
+        this.#turn++
+        void this.voice.speak(lines, this.#state.settings.speechRate)
+      },
+      updateSettings: (patch: Partial<Settings>) => {
+        const settings = normalizeSettings({ ...this.#state.settings, ...patch })
+        saveSettings(settings, this.#storage)
+        this.#update({ settings })
+      },
+      runDemo: () => void this.#playDemo(),
+      stopDemo: () => this.#stopDemo(),
+      exitPractice: () => {
+        this.#stopDemo()
+        if (!this.#realLedger) return
+        const real = this.#realLedger
+        this.#realLedger = null
+        this.#open(real, { practice: false, view: 'home' })
+      },
+      resetData: () => {
+        this.actions.exitPractice()
+        this.#open(createSeed(), { view: 'home' })
+        this.#save()
+      },
+      exportData: () => exportLedger(this.#realLedger ?? this.#state.ledger),
+      importData: (json) => {
+        const result = importLedger(json)
+        if (!result.ok) return result
+        this.actions.exitPractice()
+        this.#open(result.state, { view: 'home' })
+        this.#save()
+        return { ok: true }
+      },
+    }
+  }
+
+  #update(patch: Partial<AppState>): void {
+    this.#state = { ...this.#state, ...patch }
+    for (const listener of this.#listeners) listener()
+  }
+}

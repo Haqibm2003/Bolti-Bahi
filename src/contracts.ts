@@ -1,0 +1,377 @@
+/**
+ * Shared contracts for Bolti Bahi. Every module codes against these types.
+ * Changing a type here is a cross-module change: update docs/SPEC.md too.
+ */
+
+/* ───────────────────────────── Domain ───────────────────────────── */
+
+export type MemberId = string
+
+export interface Member {
+  id: MemberId
+  /** Display name in Devanagari, e.g. "सविता देवी". */
+  name: string
+  /** Latin spelling for captions and matching, e.g. "Savita Devi". */
+  nameLatin: string
+  /** Extra spellings to match, Latin or Devanagari, e.g. ["Sabita"]. */
+  aliases: string[]
+}
+
+export interface OpeningBalance {
+  savings: number
+  loan: number
+}
+
+export interface Group {
+  id: string
+  /** e.g. "लक्ष्मी स्वयं सहायता समूह" */
+  name: string
+  nameLatin: string
+  village: string
+  villageLatin: string
+  /** Normal weekly savings per member, in rupees. */
+  usualSavings: number
+  members: Member[]
+  /** Balances carried over from the paper books when the group moved to the app. */
+  opening: { date: string; cash: number; balances: Record<MemberId, OpeningBalance> }
+}
+
+export type EntrySource = 'voice' | 'text' | 'keypad' | 'demo' | 'seed'
+
+/** One member's record for one meeting. Amounts are whole rupees, never negative. */
+export interface Entry {
+  id: string
+  memberId: MemberId
+  present: boolean
+  savings: number
+  /** Loan instalment paid back; reduces the member's loan. */
+  repayment: number
+  /** New loan given to the member, approved by the group. */
+  loanGiven: number
+  /** ISO timestamp of the last change. */
+  at: string
+  source: EntrySource
+}
+
+export interface Meeting {
+  id: string
+  /** 1-based sequence number. */
+  number: number
+  /** yyyy-mm-dd */
+  date: string
+  status: 'open' | 'closed'
+  /** Cash in the box when the meeting started. */
+  openingCash: number
+  /** At most one entry per member. */
+  entries: Entry[]
+  /** Cash counted aloud by the treasurer at close. */
+  countedCash: number | null
+  closedAt: string | null
+  /** True when the group closed despite a cash difference. */
+  mismatchAccepted: boolean
+}
+
+export interface LedgerState {
+  version: 1
+  group: Group
+  /** Chronological. At most one meeting is open, and it is always the last. */
+  meetings: Meeting[]
+}
+
+export interface MemberBalance {
+  savings: number
+  loan: number
+}
+
+export interface MeetingTotals {
+  savings: number
+  repayment: number
+  loanGiven: number
+  present: number
+  absent: number
+  /** Members with any entry (present or absent). */
+  recorded: number
+}
+
+/* ───────────────────────────── Language understanding ───────────────────────────── */
+
+/** The three money fields a member can speak about. */
+export type Slot = 'savings' | 'repayment' | 'loan'
+
+export type MemberMatch =
+  | { kind: 'matched'; memberId: MemberId; heard: string; score: number }
+  | { kind: 'ambiguous'; candidates: MemberId[]; heard: string }
+  | { kind: 'none' }
+
+export type Intent =
+  | { type: 'startMeeting' }
+  | { type: 'closeMeeting' }
+  | {
+      type: 'entry'
+      member: MemberMatch
+      savings?: number
+      repayment?: number
+      /** Amounts heard with no keyword next to them, in spoken order. */
+      loose: number[]
+      /** Keywords heard with no amount, e.g. "सविता बचत" → ['savings']. */
+      missing: Slot[]
+    }
+  | { type: 'loan'; member: MemberMatch; amount?: number }
+  | { type: 'absent'; member: MemberMatch }
+  | { type: 'balance'; member: MemberMatch }
+  | { type: 'undo' }
+  | { type: 'repeat' }
+  | { type: 'help' }
+  | { type: 'cancel' }
+  | { type: 'yes' }
+  | { type: 'no' }
+  /** "बदलो" — replace the member's existing entry. */
+  | { type: 'replace' }
+  /** "जोड़ो" — add to the member's existing entry. */
+  | { type: 'add' }
+  /** A field named on its own, e.g. "बचत" or "नाम" (answers "क्या बदलना है?"). */
+  | { type: 'field'; field: 'name' | Slot }
+  /** A bare amount, e.g. "तीन हज़ार तीन सौ" or "पेटी में 3300". */
+  | { type: 'amount'; amount: number }
+  /** A bare member name, e.g. "सविता". */
+  | { type: 'member'; member: MemberMatch }
+  | { type: 'unknown' }
+
+export interface ParseResult {
+  /** The text that produced this parse (one of the alternatives). */
+  text: string
+  intent: Intent
+  /** 0..1, used to pick the best of several recognition alternatives. */
+  confidence: number
+}
+
+export type ParseFn = (alternatives: string[], members: Member[]) => ParseResult
+
+/* ───────────────────────────── Dialogue engine ───────────────────────────── */
+
+/** One line the app says: `hi` is spoken and shown, `en` is the optional caption. */
+export interface Say {
+  hi: string
+  en: string
+}
+
+export type Earcon = 'listen' | 'saved' | 'error' | 'start' | 'close' | 'warn'
+
+export type View = 'home' | 'meeting' | 'books' | 'passbook' | 'settings'
+
+export type DraftKind = 'entry' | 'loan' | 'absent'
+
+/** A partly heard action, filled in over one or more turns. */
+export interface Draft {
+  kind: DraftKind
+  memberId?: MemberId
+  savings?: number
+  repayment?: number
+  loan?: number
+}
+
+export type PendingAction =
+  | {
+      kind: 'entry'
+      draft: Draft & { kind: 'entry'; memberId: MemberId }
+      /** new: first entry today; replace / add: member already has one. */
+      mode: 'new' | 'replace' | 'add'
+    }
+  | { kind: 'loan'; memberId: MemberId; amount: number }
+  | { kind: 'absent'; memberId: MemberId }
+  | { kind: 'undo' }
+  /** "5,000 रुपये, पक्का?" — asked before the normal read-back for an unusual amount. */
+  | { kind: 'unusual'; amount: number; then: PendingAction }
+  /** Close with members still unrecorded: mark them absent first. */
+  | { kind: 'markMissingAbsent'; memberIds: MemberId[] }
+
+export type KeypadField = 'member' | Slot | 'cash'
+
+export type EngineMode =
+  /** No meeting is open. */
+  | { kind: 'idle' }
+  /** A meeting is open and waiting for the next command. */
+  | { kind: 'ready' }
+  /** Waiting for हाँ / नहीं. */
+  | { kind: 'confirm'; action: PendingAction }
+  /** Asking for one missing amount, e.g. "कितनी बचत?". */
+  | { kind: 'askAmount'; draft: Draft; field: Slot }
+  /** Asking whose entry this is. */
+  | { kind: 'askMember'; draft: Draft }
+  /** Two names were equally close: "सविता देवी या सरिता देवी?". */
+  | { kind: 'chooseMember'; draft: Draft; candidates: MemberId[] }
+  /** One amount with no keyword: "100 रुपये — बचत या किस्त?". */
+  | { kind: 'whichSlot'; draft: Draft; amount: number }
+  /** After "नहीं": "क्या बदलना है: नाम, बचत या किस्त?". */
+  | { kind: 'whichField'; draft: Draft }
+  /** Member already has an entry today: "बदलें या जोड़ें?". */
+  | { kind: 'editOrAdd'; draft: Draft & { memberId: MemberId } }
+  /** Closing the meeting: waiting for the counted cash, or after a mismatch. */
+  | { kind: 'closing'; stage: 'awaitCash' | 'mismatch'; expected: number; counted: number | null }
+  /** Two failed tries: the UI shows a keypad for this field. */
+  | { kind: 'keypad'; draft: Draft; field: KeypadField; resume: 'askAmount' | 'askMember' | 'closing' }
+
+export interface EngineState {
+  mode: EngineMode
+  /** Failed tries for the current question; resets on any understood answer. */
+  failures: number
+  /** Last thing the app said, for "फिर से बोलो". */
+  lastSay: Say[]
+  /** Ledger snapshots taken before each change in the open meeting, newest last. */
+  undoStack: { memberId: MemberId | null; ledger: LedgerState }[]
+}
+
+export type TapAction = 'yes' | 'no' | 'cancel' | 'repeat' | 'help' | 'start' | 'close' | 'undo'
+
+export type RecognitionError =
+  | 'not-allowed'
+  | 'no-speech'
+  | 'network'
+  | 'audio-capture'
+  | 'language-not-supported'
+  | 'service-not-allowed'
+  | 'aborted'
+  | 'unsupported'
+  | 'insecure-context'
+  | 'unknown'
+
+export type EngineInput =
+  /** What the recognizer (or the type box, or the demo) heard. */
+  | { kind: 'utterance'; alternatives: string[]; source: 'voice' | 'text' | 'demo' }
+  /** The recognizer heard nothing for 6 seconds. */
+  | { kind: 'silence' }
+  | { kind: 'tap'; action: TapAction }
+  /** Keypad answer to the current question (member picker or number pad). */
+  | { kind: 'keypad'; memberId?: MemberId; amount?: number }
+  /** A complete action from the keypad entry form (no voice at all). */
+  | { kind: 'form'; draft: Draft }
+  /** The recognizer failed; the engine explains and falls back to the keypad. */
+  | { kind: 'speechError'; error: RecognitionError }
+
+/** What the entry card on the meeting screen shows. */
+export interface CardView {
+  memberId: MemberId
+  present: boolean
+  savings: number
+  repayment: number
+  loanGiven: number
+  /** Loan outstanding after this entry. */
+  loanLeft: number
+  status: 'pending' | 'saved' | 'removed'
+}
+
+export interface EngineOutput {
+  engine: EngineState
+  ledger: LedgerState
+  /** Lines to speak in order and show as captions. */
+  say: Say[]
+  earcon: Earcon | null
+  /** True when the app asked a question and expects an answer (the UI may auto-listen). */
+  expectsReply: boolean
+  /** undefined = leave the card as it is; null = clear it. */
+  card: CardView | null | undefined
+  /** Navigation hint, or null to stay. */
+  view: View | null
+  /** Set with view 'passbook'. */
+  passbookMemberId: MemberId | null
+  /** Show the keypad for this field, or null to hide it. */
+  keypad: { field: KeypadField } | null
+}
+
+export interface EngineContext {
+  /** ISO timestamp for this turn. */
+  now: string
+  /** yyyy-mm-dd for a new meeting. */
+  today: string
+  newId: () => string
+  /** Language understanding, injected so the engine can be tested with a fake. */
+  parse: ParseFn
+}
+
+/* ───────────────────────────── Speech ───────────────────────────── */
+
+export interface Capabilities {
+  /** HTTPS or localhost; browsers block the microphone otherwise. */
+  secureContext: boolean
+  recognition: boolean
+  synthesis: boolean
+  online: boolean
+}
+
+export type ListenOutcome =
+  | { kind: 'result'; alternatives: string[] }
+  | { kind: 'silence' }
+  | { kind: 'error'; error: RecognitionError }
+
+export type VoiceStatus = 'idle' | 'listening' | 'thinking' | 'speaking'
+
+/* ───────────────────────────── App (UI store) ───────────────────────────── */
+
+export interface Settings {
+  /** Show English captions under the Hindi lines. */
+  captionsEn: boolean
+  /** Speech rate for the Hindi voice, 0.7–1.3. */
+  speechRate: number
+  /** Keep listening after every reply in a meeting, not only after a question. */
+  handsFree: boolean
+  /** Use the keypad form instead of the microphone. */
+  forceKeypad: boolean
+}
+
+export interface TranscriptLine {
+  who: 'member' | 'app'
+  hi: string
+  en: string
+  at: string
+}
+
+export interface AppApi {
+  ledger: LedgerState
+  engine: EngineState
+  view: View
+  setView: (view: View) => void
+  passbookMemberId: MemberId | null
+  openPassbook: (memberId: MemberId) => void
+
+  voice: {
+    status: VoiceStatus
+    /** Live partial transcript while listening. */
+    interim: string
+    caps: Capabilities
+    lastError: RecognitionError | null
+    hasHindiVoice: boolean
+  }
+  /** Conversation so far in the open meeting, oldest first. */
+  transcript: TranscriptLine[]
+  card: CardView | null
+  keypad: { field: KeypadField } | null
+
+  /** Start listening, or stop if already listening. */
+  micTap: () => void
+  /** Run typed text through the same pipeline as speech. */
+  submitText: (text: string) => void
+  tap: (action: TapAction) => void
+  keypadSubmit: (input: { memberId?: MemberId; amount?: number }) => void
+  submitForm: (draft: Draft) => void
+  /** Speak arbitrary lines, e.g. the passbook "सुनाओ" button. */
+  speakLines: (lines: Say[]) => void
+
+  settings: Settings
+  updateSettings: (patch: Partial<Settings>) => void
+
+  demoRunning: boolean
+  /** What the current demo line shows, in English. */
+  demoNote: string | null
+  /** The demo plays on practice books; the group's real books stay untouched and unsaved over. */
+  practice: boolean
+  runDemo: () => void
+  stopDemo: () => void
+  exitPractice: () => void
+
+  /** unsaved: this browser is not keeping the books. unreadable: the saved books were damaged and set aside. */
+  storageNotice: 'unsaved' | 'unreadable' | null
+
+  resetData: () => void
+  exportData: () => string
+  importData: (json: string) => { ok: true } | { ok: false; error: string }
+}

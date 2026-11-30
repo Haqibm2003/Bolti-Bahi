@@ -1,0 +1,278 @@
+# Bolti Bahi — build spec
+
+Source of truth for every module. Types live in `src/contracts.ts`; ledger maths in `src/domain/ledger.ts`; formatting in `src/domain/format.ts`. Do not change those three files: if a contract truly must change, say so in your final report instead.
+
+## 1. Product
+
+A mobile web app where a women's self-help group (SHG) in rural India keeps its weekly meeting accounts by voice, in Hindi. Members speak their own entry; the app reads it back; nothing is saved without a spoken "हाँ". At close the app states the cash that should be in the box and the treasurer counts it aloud.
+
+Users: 10–15 village women, many cannot read, one shared cheap Android phone (Chrome), noisy courtyard, patchy data. Hindi with Bhojpuri, Maithili, Awadhi accents; English words mixed in ("loan", "saving", "hundred"). UI text is Hindi (Devanagari); English captions are optional (judges may not read Hindi).
+
+Hackathon constraints (must hold): runs with `docker compose up` on port 3000; no secret keys, no backend, no login; no network calls except the browser's own speech service; never store audio.
+
+## 2. Code rules
+
+- TypeScript 7, `tsc -b` strict-ish config: `erasableSyntaxOnly` (no `enum`, no `namespace`, no constructor parameter properties), `verbatimModuleSyntax` (use `import type` for types), `noUnusedLocals`, `noUnusedParameters`. Extensionless relative imports (`'../contracts'`).
+- Pure functions for domain, NLU and engine: no `Date.now()`, no `Math.random()`, no DOM. Time and ids come in through arguments (`EngineContext`).
+- Tests: Vitest 5 (`import { describe, it, expect } from 'vitest'`), files `*.test.ts` next to the code. UI tests that need a DOM start with `// @vitest-environment jsdom`.
+- Run only your own tests while other modules are being written: `npx vitest run src/<your-folder>`. Type-check with `npx tsc -b`; errors in files you do not own may be other agents' work in progress — ignore those, fix yours.
+- Small, named, well-typed modules. Comments only where intent is not obvious. No dead code.
+
+## 3. Domain
+
+Amounts are whole rupees, never negative, max ₹10,00,000. No interest in the prototype: a member's loan = opening loan + loans given − repayments. Cash lives in the group's box: expected cash = opening cash + savings + repayments − loans given. A meeting's closing cash is the counted cash (or expected, if never counted); it becomes the next meeting's opening cash. One entry per member per meeting. All in `ledger.ts` already.
+
+### Seed data (`src/domain/seed.ts`, exact)
+
+Group `लक्ष्मी स्वयं सहायता समूह` / `Lakshmi Swayam Sahayata Samooh`, village `मधुबनी` / `Madhubani`, usual savings ₹100, id `g-lakshmi`.
+
+| id | name | nameLatin | aliases |
+|---|---|---|---|
+| m01 | सविता देवी | Savita Devi | Sabita |
+| m02 | सरिता देवी | Sarita Devi | |
+| m03 | मीना देवी | Meena Devi | Mina |
+| m04 | कमला देवी | Kamla Devi | Kamala |
+| m05 | रेखा देवी | Rekha Devi | |
+| m06 | गीता देवी | Geeta Devi | Gita |
+| m07 | सुनीता देवी | Sunita Devi | |
+| m08 | अनीता देवी | Anita Devi | |
+| m09 | पुष्पा देवी | Pushpa Devi | |
+| m10 | राधा देवी | Radha Devi | |
+| m11 | शांति देवी | Shanti Devi | Santi |
+| m12 | उषा देवी | Usha Devi | |
+
+Opening (paper books carried over) on `2026-10-25`: cash ₹1,400; every member savings ₹1,600; loans: Meena ₹7,000, Kamla ₹10,800, everyone else ₹0.
+
+Four closed weekly meetings, all 12 present, each member saves ₹100, counted cash = expected cash:
+
+| # | date | other entries | closing cash |
+|---|---|---|---|
+| 1 | 2026-11-01 | Meena repays 500 | 3,100 |
+| 2 | 2026-11-08 | Meena repays 500 | 4,800 |
+| 3 | 2026-11-15 | Kamla repays 500 | 6,500 |
+| 4 | 2026-11-22 | Kamla repays 500; Savita gets a new loan of 4,000 | 4,200 |
+
+Result today: every member has saved ₹2,000; loans Savita ₹4,000, Meena ₹6,000, Kamla ₹9,800; cash in box ₹4,200. Seed entries use `source: 'seed'` and deterministic ids/timestamps.
+
+## 4. Language understanding (`src/nlu/`)
+
+`parseUtterance(text, members): ParseResult` and `parseBest(alternatives, members): ParseResult` (highest confidence wins; ties keep the earlier alternative). Must handle Devanagari, romanised Hindi, English and any mix, in any case and with any punctuation (`। , . ? ! ₹ -`).
+
+### Normalisation
+
+1. NFC, lowercase, Devanagari digits `०–९` → `0–9`, strip `₹`, join digit groups (`4,200` → `4200`), punctuation → spaces.
+2. `transliterate(devanagari)` → simple Latin (inherent `a`, matras, virama, anusvara/chandrabindu → `n`, nukta forms, final-schwa deletion: `बचत` → `bachat`, `सविता` → `savita`, `किस्त` → `kist`).
+3. `phoneticKey(latin)` merges spelling variants so lookups are spelling-proof: `aa→a ee→i ii→i oo→u uu→u`, aspirates drop `h` (`kh gh ch jh th dh ph bh` → `k g c j t d f b`), `sh→s`, `w→v`, `v→b`, `z→j`, `q→k`, collapse doubled letters, drop a final `a` on words longer than 3 letters. Both scripts end up in the same key space: `सविता`, `Savita`, `Sabita`, `सबिता` share a key.
+
+### Numbers (`numbers.ts`)
+
+Recognisers usually output digits (`500`), but words must work too.
+- Digits, with or without commas, and Devanagari digits.
+- Hindi words 1–99, every one (`एक दो तीन … निन्यानवे`), each in Devanagari and common Latin spellings (`paanch/panch/paach`, `chaar/char`, `bees/bis`, `pachaas/pachas`, `nabbe`, …). Matching goes through `phoneticKey`.
+- English words: zero–nineteen, twenty…ninety, hundred, thousand, lakh/lakhs/lac, "and".
+- Multipliers: `सौ/sau/hundred` ×100, `हज़ार/hazaar/hajar/thousand` ×1000, `लाख/lakh` ×1,00,000, combined the Indian way: `चार हज़ार दो सौ` = 4200, `एक लाख बीस हज़ार` = 120000, `4 हज़ार` = 4000, bare `सौ` = 100, bare `हज़ार` = 1000.
+- Fractions: `डेढ़/dedh` = 1.5, `ढाई/dhai` = 2.5, `साढ़े/saadhe N` = N + 0.5, `सवा/sava N` = N + 0.25, `पौने/paune N` = N − 0.25, applied before the multiplier: `डेढ़ सौ` 150, `ढाई सौ` 250, `साढ़े तीन सौ` 350, `सवा सौ` 125, `पौने दो सौ` 175, `डेढ़ हज़ार` 1500, `साढ़े चार हज़ार` 4500. Results must be whole rupees.
+- Segmentation: a new number starts when the next magnitude cannot continue the current one. `सौ पाँच सौ` → [100, 500]; `100 500` → [100, 500]; `एक हज़ार पाँच सौ` → [1500].
+- Export `parseNumbers(tokens) → { value, start, end }[]` (token index spans) and `parseAmount(text) → number | null` (exactly one number in the text).
+
+### Keywords (lexicon, matched by phonetic key; tolerate one edit on words ≥ 5 letters)
+
+| meaning | words |
+|---|---|
+| savings | बचत, जमा, bachat, jama, saving, savings, save, deposit |
+| repayment | किस्त, किश्त, वापसी, वापस, चुकाया, kisht, kist, qist, installment, instalment, emi, vaapsi, wapsi, wapas, repay, repayment |
+| loan | कर्ज़, कर्ज, कर्जा, लोन, उधार, ऋण, karz, karza, karj, loan, udhaar, udhar |
+| start | शुरू, चालू, आरंभ, shuru, chalu, start, begin |
+| close | बंद, ख़त्म, खत्म, समाप्त, band, khatam, close, finish, end |
+| meeting (optional filler) | बैठक, मीटिंग, baithak, meeting |
+| yes | हाँ, हां, हा, जी, सही, ठीक, बिल्कुल, हो, haan, han, ha, ji, sahi, theek, thik, bilkul, yes, ok, okay |
+| no | नहीं, नही, ना, न, गलत, ग़लत, मत, nahi, nahin, na, galat, no, mat |
+| absent | गैरहाज़िर, गैरहाजिर, अनुपस्थित, absent, gairhaazir; or a name + no-word + `आई/आयी/आए/आया/aayi/aai/aaye/aaya` |
+| balance | हिसाब, खाता, बैलेंस, कितना, hisaab, hisab, khata, balance, kitna |
+| undo | हटाओ, मिटाओ, hatao, mitao, undo, (often with पिछला/pichhla/last) |
+| repeat | दोबारा, फिर से बोलो, dobara, phir se, repeat, again |
+| help | मदद, madad, help, क्या बोलूं |
+| cancel | रद्द, छोड़ो, रहने दो, रुको, radd, chhodo, rehne do, ruko, cancel, stop |
+| replace | बदलो, बदलें, बदल, badlo, badlein, badal, replace, change |
+| add | जोड़ो, जोड़ें, जोड़, jodo, jodein, jod, add |
+| name (field) | नाम, naam, name |
+| filler (ignore) | को, का, की, के, ने, में, है, हैं, और, रुपये, रुपए, रुपया, रु, देवी, जी (inside a longer sentence), पेटी, बॉक्स, कैश, गिना, ko, ka, ki, ke, ne, mein, me, hai, hain, aur, rupaye, rupees, rupee, rs, devi, peti, box, cash, the, of, and |
+
+### Member matching (`names.ts`)
+
+Match tokens that are not keywords/numbers/fillers against each member's first name and aliases (Devanagari and Latin), by phonetic key with a normalised edit-distance score (1 = identical). Matched if score ≥ 0.75. Ambiguous if the best two members are both ≥ 0.75 and within 0.1 of each other (`सविता` alone is never ambiguous: exact key wins). A full name "सविता देवी" is fine (devi is filler).
+
+### Intent rules, in precedence order
+
+1. Empty → `unknown`.
+2. start word with no member → `startMeeting` ("बैठक शुरू करो", "meeting start", "शुरू करो").
+3. close word with no member → `closeMeeting` ("बैठक बंद करो", "ऐसे ही बंद करो", "close").
+4. undo / repeat / help / cancel phrases with no member and no amount → that intent.
+5. member + (absent word, or no-word followed by an aaya-word) → `absent`. "गीता नहीं आई" → absent, never `no`.
+6. balance word → `balance` (member may be `none`: "मेरा हिसाब बताओ").
+7. loan word, no repayment word, no savings word → `loan` with the nearest amount ("रेखा को पाँच हज़ार का कर्ज़", "Rekha ko loan 5000").
+8. member and/or savings/repayment words and/or amounts → `entry`. Each amount attaches to the nearest keyword: keyword-then-number ("बचत सौ") first, else number-then-keyword ("सौ रुपये जमा"). A repayment word beats a loan word ("कर्ज़ की किस्त 500" → repayment 500). Unattached amounts go to `loose`; keywords without an amount go to `missing`.
+9. replace / add word alone → `replace` / `add`.
+10. A field word alone (नाम / बचत / किस्त / कर्ज़, 1–2 tokens) → `field`.
+11. Yes / no words alone (≤ 3 tokens, nothing else meaningful) → `yes` / `no`. `ji` inside a longer sentence is filler.
+12. A bare amount (number plus fillers like पेटी में, रुपये) → `amount`.
+13. A bare member name → `member`.
+14. Otherwise `unknown`.
+
+Confidence: entry with matched member and ≥1 attached amount 0.95; start/close/undo/repeat/help/cancel/absent/loan with member+amount 0.9; balance with member 0.9; yes/no 0.9; amount 0.8; member 0.7; partial entry/loan 0.6; unknown 0.
+
+### Must-pass examples (members = seed)
+
+| utterance | intent |
+|---|---|
+| बैठक शुरू करो | startMeeting |
+| Baithak shuru karo | startMeeting |
+| सविता, बचत सौ, किस्त पाँच सौ | entry m01 savings 100 repayment 500 |
+| सविता बचत 100 किस्त 500 | entry m01 100 / 500 |
+| Savita saving hundred, installment five hundred | entry m01 100 / 500 |
+| सबिता बचत सौ | entry m01 savings 100 |
+| Savita ke bachat sau | entry m01 savings 100 |
+| सविता के सौ रुपये जमा | entry m01 savings 100 |
+| सविता कर्ज़ की किस्त पाँच सौ | entry m01 repayment 500 |
+| सविता बचत | entry m01, missing [savings] |
+| बचत सौ | entry member none, savings 100 |
+| सविता 100 500 | entry m01, loose [100, 500] |
+| रेखा को पाँच हज़ार का कर्ज़ | loan m05 5000 |
+| Rekha ko loan 5000 | loan m05 5000 |
+| गीता नहीं आई | absent m06 |
+| Geeta absent | absent m06 |
+| सविता का हिसाब बताओ | balance m01 |
+| हाँ / हां जी / sahi hai / ok | yes |
+| नहीं / galat / na | no |
+| पिछला हटाओ | undo |
+| फिर से बोलो | repeat |
+| बदलो / जोड़ो | replace / add |
+| बचत (alone) / नाम | field savings / field name |
+| पेटी में तीन हज़ार तीन सौ | amount 3300 |
+| चार हज़ार दो सौ | amount 4200 |
+| ढाई सौ / साढ़े तीन सौ / पौने दो सौ / सवा सौ / डेढ़ हज़ार | amount 250 / 350 / 175 / 125 / 1500 |
+| सविता देवी | member m01 |
+| सरिता | member m02 |
+| बैठक बंद करो / ऐसे ही बंद करो | closeMeeting |
+| रद्द करो | cancel |
+| (gibberish) | unknown |
+
+Ambiguity must be testable: with members "सविता" and "सरिता", a heard token whose key is equally close to both (e.g. `सरविता` / `sarvita`) → `ambiguous` [m01, m02].
+
+## 5. Dialogue engine (`src/engine/`)
+
+`initialEngine(ledger): EngineState` — `ready` if a meeting is open, else `idle`.
+`step(engine, ledger, input, ctx): EngineOutput` — pure. Parse with `ctx.parse(alternatives, ledger.group.members)`. Ids from `ctx.newId()`, timestamps `ctx.now`, new meeting date `ctx.today`.
+
+Every committed ledger change in an open meeting first pushes `{ memberId, ledger: before }` on `undoStack` (max 30). Starting or closing a meeting clears the stack.
+
+`failures` counts consecutive not-understood answers to the current question (silence counts). After 2 failures while in askAmount / askMember / chooseMember / whichSlot / closing.awaitCash → mode `keypad` for that field (`keypadFallback` line, `keypad` output set). Any understood answer resets `failures` to 0. In `ready`/`idle`, failures only change the line (after 2: `help` hint), never open a keypad.
+
+### Lines (exact Hindi; English caption). `{name}` = Devanagari name, `{nameEn}` = Latin; amounts via `num()` / `rupees()`.
+
+| key | hi | en |
+|---|---|---|
+| start | बैठक शुरू। पेटी में {cash} रुपये हैं। पहला नाम बोलिए। | Meeting started. The box has {₹cash}. Say the first name. |
+| alreadyOpen | बैठक पहले से चल रही है। नाम बोलिए। | A meeting is already open. Say a name. |
+| noMeeting | पहले बैठक शुरू कीजिए। बोलिए: बैठक शुरू करो। | Start the meeting first. Say: baithak shuru karo. |
+| readback | {name}। बचत {s} रुपये, किस्त {r} रुपये, कर्ज़ बाकी {left}। सही है? | {nameEn}. Savings {₹s}, instalment {₹r}, loan left {₹left}. Is that right? |
+| saved | दर्ज हो गया। | Saved. |
+| askSavings / askRepayment / askLoan | कितनी बचत? / कितनी किस्त? / कितना कर्ज़? | How much savings? / How much instalment? / How much loan? |
+| askMemberFor | {name}। कितनी बचत? | {nameEn}. How much savings? |
+| askMember | किसका? नाम बोलिए। | Whose? Say the name. |
+| chooseMember | {a} या {b}? | {A} or {B}? |
+| unknownMember | यह नाम सूची में नहीं है। फिर से बोलिए। | That name is not on the list. Please say it again. |
+| whichSlot | {amount} रुपये — बचत या किस्त? | {₹amount}: savings or instalment? |
+| whichField | क्या बदलना है: नाम, बचत या किस्त? | What should change: name, savings or instalment? |
+| unusual | {amount} रुपये, पक्का? | {₹amount}, are you sure? |
+| overRepay | कर्ज़ बाकी केवल {loan} रुपये है। कितनी किस्त? | Only {₹loan} of loan is left. How much instalment? |
+| noLoan | {name} का कोई कर्ज़ बाकी नहीं है। | {nameEn} has no loan left. |
+| loanConfirm | {name} को {amount} रुपये का कर्ज़। समूह की मंज़ूरी है? | Loan of {₹amount} to {nameEn}. Does the group approve? |
+| lowCash | पेटी में अभी {cash} रुपये हैं। | The box now has {₹cash}. |
+| absentConfirm | {name} गैरहाज़िर। सही है? | {nameEn} absent. Is that right? |
+| alreadyRecorded | {name} की एंट्री पहले से है। | {nameEn} already has an entry. |
+| editOrAdd | {name} की एंट्री पहले से है। बदलें या जोड़ें? | {nameEn} already has an entry. Replace or add? |
+| balance | {name}। कुल बचत {s} रुपये। कर्ज़ बाकी {l} रुपये। | {nameEn}. Total savings {₹s}. Loan left {₹l}. |
+| balanceNoLoan | {name}। कुल बचत {s} रुपये। कोई कर्ज़ बाकी नहीं। | {nameEn}. Total savings {₹s}. No loan left. |
+| undoConfirm | {name} की आख़िरी एंट्री हटाएँ? | Remove {nameEn}'s last entry? |
+| undone | हटा दिया। | Removed. |
+| nothingToUndo | हटाने के लिए कुछ नहीं है। | Nothing to undo. |
+| cancelled | ठीक है, रद्द। | Okay, cancelled. |
+| silence | आवाज़ नहीं आई, फिर से बोलिए। | I didn't hear anything. Please say it again. |
+| notUnderstood | समझ नहीं आया। जैसे बोलिए: सविता, बचत सौ। | I didn't understand. Try: Savita, bachat sau. |
+| yesNo | हाँ या नहीं बोलिए। | Please say yes or no. |
+| keypadFallback | कीपैड से भर दीजिए। | Please use the keypad. |
+| closeMissing | {n} सदस्यों की एंट्री नहीं हुई: {names}। इन्हें गैरहाज़िर मानकर बंद करें? | {n} members have no entry: {names}. Mark them absent and close? |
+| closeTotals | बचत {s}। किस्त {r}। नया कर्ज़ {l}। पेटी में {expected} रुपये होने चाहिए। गिनकर बताइए। | Savings {₹s}. Instalments {₹r}. New loans {₹l}. The box should have {₹expected}. Please count and tell me. |
+| cashMatch | हिसाब मिल गया। बैठक बंद। | The accounts match. Meeting closed. |
+| cashShort / cashExtra | {diff} रुपये कम हैं। / {diff} रुपये ज़्यादा हैं। | {₹diff} short. / {₹diff} extra. |
+| replayLine | {name}: बचत {s}, किस्त {r}, कर्ज़ {l}। (omit zero parts; absent → {name}: गैरहाज़िर) | {nameEn}: savings {₹s}, instalment {₹r}, loan {₹l}. |
+| mismatchNext | दोबारा गिनकर बताइए, या बोलिए: ऐसे ही बंद करो। | Count again and tell me, or say: close anyway. |
+| closedWithDiff | अंतर दर्ज करके बैठक बंद। | Closed with the difference noted. |
+| help | बोल सकते हैं: सविता बचत सौ किस्त पाँच सौ। रेखा को पाँच हज़ार का कर्ज़। गीता नहीं आई। सविता का हिसाब बताओ। पिछला हटाओ। बैठक बंद करो। | You can say: Savita bachat sau kisht paanch sau. Rekha ko paanch hazaar ka karz. Geeta nahi aayi. Savita ka hisaab batao. Pichhla hatao. Baithak band karo. |
+| nothingToRepeat | अभी कुछ नहीं कहा। | Nothing to repeat yet. |
+| micBlocked | माइक की अनुमति नहीं मिली। कीपैड से चलाइए। | Microphone permission was denied. Please use the keypad. |
+| speechOffline | इंटरनेट नहीं है, आवाज़ पहचान बंद है। कीपैड से चलाइए। | No internet, so voice recognition is off. Please use the keypad. |
+| speechUnsupported | इस ब्राउज़र में आवाज़ पहचान नहीं है। कीपैड या टाइप से चलाइए। | This browser has no voice recognition. Please use the keypad or type. |
+
+Readback parts: include savings when > 0 or when repayment is 0; include repayment when > 0; include "कर्ज़ बाकी" when the member's loan after this entry > 0 or repayment > 0.
+
+### Transitions (mode → input → result)
+
+- **idle**: startMeeting → `startMeeting()` ledger, line `start`, earcon `start`, view `meeting`, mode ready. balance/help/repeat work. Any entry-type intent → `noMeeting`.
+- **ready**:
+  - entry with matched member and ≥1 amount → validate (below) → confirm entry (`readback`, card pending, expectsReply).
+  - entry with member but no amount → askAmount savings with `askMemberFor` (or the specific `missing` slot's ask line).
+  - entry with amounts but no member → askMember. Ambiguous member → chooseMember. Unknown name → `unknownMember` (failure).
+  - one loose amount, no keyword → whichSlot. Two loose amounts → savings then repayment, then read back.
+  - member already has an entry today → editOrAdd (replace → draft replaces; add → amounts added to existing).
+  - loan with member + amount → loanConfirm (prefix `lowCash` when amount > cash in box); missing parts asked like entry.
+  - absent with member → absentConfirm (member with an existing present entry → `alreadyRecorded`, stay ready).
+  - balance → balance line, view `passbook`, passbookMemberId; no member → askMember (draft kind entry is fine; on answer speak balance).
+  - undo → undoConfirm for the newest stack item, or `nothingToUndo`.
+  - closeMeeting → if unrecorded members: confirm markMissingAbsent with `closeMissing`; else go to closing awaitCash with `closeTotals`.
+  - repeat → re-say `lastSay`; help → `help`; startMeeting → `alreadyOpen`; yes/no/amount/field alone → `notUnderstood` (failure).
+- **Validation before a confirm**: savings > 10 × usualSavings → first confirm `unusual`, then the normal readback. repayment > member's current loan → `overRepay` (or `noLoan` + askAmount repayment when loan is 0), mode askAmount repayment. Loan amount > 10 × usualSavings × members is still allowed (loans are big) but always `loanConfirm`.
+- **confirm**: yes / tap yes → commit (push undo), `saved`, earcon `saved`, card saved, mode ready. no / tap no → for entry: whichField; for loan/absent/markMissingAbsent/undo/unusual: `cancelled`, ready. An entry intent with amounts while confirming an entry → treat as correction: merge fields, re-read back. Anything else → `yesNo` (failure).
+- **whichField**: field name → askMember (draft without member); field savings/repayment → askAmount that slot; an entry intent with amounts → merge and read back; else failure.
+- **askAmount**: amount → set slot → next missing step or readback. An entry intent with that slot's amount also works. Else failure.
+- **askMember / chooseMember**: member (matched) → continue; ambiguous → chooseMember; for chooseMember also accept "पहली/पहला/first" → candidate 0, "दूसरी/दूसरा/second" → candidate 1. Else failure.
+- **whichSlot**: field savings / repayment (or the keyword in a sentence) → assign the amount, continue.
+- **editOrAdd**: replace / add → continue; else failure.
+- **closing.awaitCash**: amount → match: `cashMatch`, close the meeting with mismatchAccepted false, earcon `close`, view `books`, mode idle. Differs: `cashShort`/`cashExtra` + one `replayLine` per entry + `mismatchNext`, stage mismatch, earcon `warn`.
+- **closing.mismatch**: amount → check again as above. closeMeeting → close with mismatchAccepted true, `closedWithDiff`, view `books`, idle. cancel → ready.
+- **keypad**: `keypad` input with memberId/amount → continue as if heard (resume the mode it came from). cancel → ready.
+- **Any mode**: cancel (word or tap) → `cancelled`, card null, ready (idle if no meeting). repeat → re-say. help → help line (mode unchanged).
+- **silence** input → `silence` line, failure (keypad after 2 when a question is pending).
+- **speechError**: not-allowed/service-not-allowed → `micBlocked`; network → `speechOffline`; unsupported/insecure-context/language-not-supported → `speechUnsupported`; no-speech → as silence; aborted → no line. Set keypad for the pending field if any.
+- **form** input (keypad entry form): a complete draft → same validation and confirm path as voice.
+- **tap**: yes/no/cancel/repeat/help as their intents; start/close/undo as their intents.
+
+`expectsReply` is true whenever the last line asks something (readback, ask*, chooseMember, whichSlot, whichField, editOrAdd, confirms, closeTotals, mismatchNext). `card`: pending on readback/confirm, saved after commit, null on cancel, unchanged otherwise.
+
+## 6. Speech (`src/speech/`)
+
+- `recognizer.ts`: wraps `window.SpeechRecognition || window.webkitSpeechRecognition` through local interfaces (do not declare globals; they may clash with lib.dom). `lang 'hi-IN'`, `interimResults true`, `maxAlternatives 5`, `continuous false`. `listen({ onInterim, timeoutMs = 6000 }) → Promise<ListenOutcome>`: result → all alternatives (trimmed, deduped); nothing within timeout or `no-speech` → silence; errors mapped to `RecognitionError`. Missing API → `unsupported`; `!isSecureContext` → `insecure-context`. `stop()` aborts.
+- `synthesizer.ts`: picks a Hindi voice (`lang` starting `hi`; prefer names with Google, Microsoft, Swara, Kalpana, Hemant, Lekha), handles `voiceschanged`, splits text into sentences (`।`, `?`, `.`) as separate utterances (Chrome cuts long ones), `speak(text, rate) → Promise<void>` resolves at the end (or immediately with no voice), `cancel()`. `hasHindiVoice()`.
+- `earcons.ts`: Web Audio tones, no files: listen (short high blip), saved (two rising notes), error (low buzz), start, close (three rising notes), warn (two falling notes). Lazy AudioContext created on first user gesture; never throws.
+- `capabilities.ts`: `getCapabilities(): Capabilities`, plus an `online`/`offline` subscription helper.
+- `voice.ts`: a small half-duplex controller class: never listens while speaking (cancels recognition before speaking), queues lines, exposes status for the UI.
+
+## 7. UI (`src/ui/`, `src/App.tsx`, `index.html`, `public/`)
+
+Mobile-first, phone width 360–480 px centred on desktop. Light theme only (sunlight). Mukta font (bundled via `@fontsource/mukta`, Devanagari + Latin). Tokens: background `#F8FAFC`, text `#020617`, primary navy `#0F172A`, accent gold `#A16207`, confirm green `#15803D`, reject red `#DC2626`, muted `#64748B`, line `#E2E8F0`. Body 18 px, amounts 40 px bold, touch targets ≥ 56 px with 8 px gaps, mic button 96 px. Lucide icons, no emoji. Every state (listening, thinking, speaking, saved, error) has its own icon + colour + earcon, never colour alone. Visible focus rings; `aria-live="polite"` region mirrors the app's lines.
+
+Screens (bottom nav: होम, बैठक, बही, सेटिंग):
+- **Home**: group name and village; tiles: पेटी (cash), कुल बचत, कर्ज़ बाकी, सदस्य; last meeting summary; big "बैठक शुरू करो" button (or "बैठक जारी रखें" when open); member list with savings and loan (tap → passbook); mic button works here too (start meeting, balance questions).
+- **Meeting**: meeting number and date; running totals (बचत, किस्त, कर्ज़, पेटी); 12 member circles (grey not recorded, green recorded, red-outlined absent, gold pulse pending); entry card (name, savings, repayment, loan given, loan left, status); captions (last app line big in Hindi, English below when enabled) and a scrolling transcript; bottom bar: 96 px mic, हाँ / नहीं buttons while confirming, keypad toggle, type box ("लिखकर बोलें") that calls `submitText`. Closing state shows a close panel: savings collected, repayments, loans given, expected cash, counted cash, match or difference.
+- **Keypad**: number pad with large keys (1–9, 0, 00, ⌫, OK) and a member picker grid; also a full entry form (member, savings, repayment, loan, absent) used when `forceKeypad` is on or voice is unavailable → `submitForm`.
+- **Passbook**: member name, total savings, loan left, last 6 entries (date, savings, instalment, loan); "सुनाओ" button reads a summary aloud via `speakLines`.
+- **Books**: tabs कार्यवाही (minutes per meeting), बचत खाता, कर्ज़ खाता, रोकड़ बही, बैंक सारांश; share (Web Share API, fallback copy) and print (print stylesheet).
+- **Settings**: English captions, hands-free, speech rate, keypad mode, run demo meeting, export / import JSON, reset demo data (confirm), voice command list (Hindi + English), about.
+- Banners: offline chip "ऑफ़लाइन — कीपैड मोड"; no-Hindi-voice chip; mic blocked / unsupported / insecure context full explanation with retry and keypad; all derived from `voice.caps` and `voice.lastError`.
+- Demo meeting (`src/ui/demoScript.ts`): scripted utterances fed through `submitText`-like path with `source: 'demo'`, speaking the replies, so judges without a microphone can watch a full meeting including a correction.
+- PWA: `public/manifest.webmanifest`, `public/sw.js` (network-first for navigation, cache-first for hashed assets, versioned cache), SVG icons; registered only in production builds.
+
+## 8. Done when
+
+On Android Chrome, by voice alone (and on desktop by typing), a user can: start a meeting; record Savita "बचत सौ किस्त पाँच सौ" and hear "…कर्ज़ बाकी 3,500। सही है?"; say "नहीं", fix one amount; give Rekha a ₹5,000 loan with group approval; mark Geeta absent; ask Savita's balance (₹2,100 saved, ₹3,500 left); close the meeting, mark the rest absent, count the cash and see "हिसाब मिल गया"; then read the new minutes and bank summary in Books. `npm run build` and `npx vitest run` pass; `docker compose up` serves the app on port 3000 with no keys.
