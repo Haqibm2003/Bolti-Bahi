@@ -83,6 +83,54 @@ export interface MemberBalance {
   loan: number
 }
 
+/* ───────────────────────────── Group setup ───────────────────────────── */
+
+/** One row of the group screen. */
+export interface MemberDraft {
+  /** Kept when editing an existing member; absent for a new one. */
+  id?: MemberId
+  name: string
+  /** Comma-separated other names. */
+  aliases: string
+  /** Opening balances from the paper books. */
+  savings: number
+  loan: number
+}
+
+/** The group screen's form: a new group, or edits to the open one. */
+export interface GroupDraft {
+  name: string
+  village: string
+  usualSavings: number
+  /** yyyy-mm-dd: when the group moved from paper to the app. */
+  openingDate: string
+  /** Cash in the box on that date. */
+  openingCash: number
+  members: MemberDraft[]
+}
+
+/** One thing wrong with a draft, in both languages; `field` is "name", "members[2].name" and so on. */
+export interface Problem {
+  field: string
+  hi: string
+  en: string
+}
+
+/** One group kept on this phone, as the group list shows it. */
+export interface GroupSummary {
+  id: string
+  name: string
+  nameLatin: string
+  village: string
+  villageLatin: string
+  members: number
+  /** yyyy-mm-dd of the newest meeting, or null before the first. */
+  lastMeeting: string | null
+  meetingOpen: boolean
+}
+
+export type GroupForm = 'edit' | 'new'
+
 export interface MeetingTotals {
   savings: number
   repayment: number
@@ -135,6 +183,8 @@ export type Intent =
   | { type: 'amount'; amount: number }
   /** A bare member name, e.g. "सविता". */
   | { type: 'member'; member: MemberMatch }
+  /** "नया सदस्य सुनीता देवी": someone joins the group. */
+  | { type: 'addMember'; name: string }
   | { type: 'unknown' }
 
 export interface ParseResult {
@@ -157,7 +207,7 @@ export interface Say {
 
 export type Earcon = 'listen' | 'saved' | 'error' | 'start' | 'close' | 'warn'
 
-export type View = 'home' | 'meeting' | 'books' | 'passbook' | 'settings'
+export type View = 'home' | 'meeting' | 'books' | 'passbook' | 'settings' | 'group' | 'groups'
 
 export type DraftKind = 'entry' | 'loan' | 'absent'
 
@@ -184,6 +234,8 @@ export type PendingAction =
   | { kind: 'unusual'; amount: number; then: PendingAction }
   /** Close with members still unrecorded: mark them absent first. */
   | { kind: 'markMissingAbsent'; memberIds: MemberId[] }
+  /** A new member, read back before she is added. */
+  | { kind: 'addMember'; member: Member }
 
 export type KeypadField = 'member' | Slot | 'cash'
 
@@ -371,7 +423,22 @@ export interface AppApi {
   /** unsaved: this browser is not keeping the books. unreadable: the saved books were damaged and set aside. */
   storageNotice: 'unsaved' | 'unreadable' | null
 
+  /** Every group kept on this phone, the open one first. A bookkeeper or CRP may serve several. */
+  groups: GroupSummary[]
+  /** What the group screen shows: the open group, or a new one. */
+  groupForm: GroupForm
+  /** Opens the group screen (leaving practice first). */
+  editGroup: (form: GroupForm) => void
+  /** Saves the group screen: edits the open group, or adds the new one and opens it. */
+  saveGroup: (form: GroupForm, draft: GroupDraft) => { ok: true } | { ok: false; problems: Problem[] }
+  /** Opens another group's books; the open group stays on this phone. */
+  openGroup: (groupId: string) => void
+  /** Listens once for a name field; null when nothing usable was heard. */
+  dictate: () => Promise<string | null>
+
+  /** Erases every group's books on this phone and opens the sample group. */
   resetData: () => void
   exportData: () => string
+  /** Restores a backup: the same group is replaced, another group is added beside the open one. */
   importData: (json: string) => { ok: true } | { ok: false; error: string }
 }

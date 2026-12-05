@@ -105,6 +105,7 @@ Match tokens that are not keywords/numbers/fillers against each member's first n
 ### Intent rules, in precedence order
 
 1. Empty → `unknown`.
+1a. A new-member frame (`addMember.ts`) → `addMember` with the name, `''` when the name is missing: "नया सदस्य कविता देवी", "नई सदस्य कविता देवी जोड़ो", "कविता देवी को सदस्य बनाओ", "कविता देवी को समूह में जोड़िए", "add member Kavita Devi", "add Kavita Devi as a new member", "naya sadasya Kavita". ड़ with or without its dot. Digits or more than four words in the name → not this frame. Ordinary lines never match.
 2. start word with no member → `startMeeting` ("बैठक शुरू करो", "meeting start", "शुरू करो").
 3. close word with no member → `closeMeeting` ("बैठक बंद करो", "ऐसे ही बंद करो", "close").
 4. undo / repeat / help / cancel phrases with no member and no amount → that intent.
@@ -119,7 +120,7 @@ Match tokens that are not keywords/numbers/fillers against each member's first n
 13. A bare member name → `member`.
 14. Otherwise `unknown`.
 
-Confidence: entry with matched member and ≥1 attached amount 0.95; start/close/undo/repeat/help/cancel/absent/loan with member+amount 0.9; balance with member 0.9; yes/no 0.9; amount 0.8; member 0.7; partial entry/loan 0.6; unknown 0.
+Confidence: entry with matched member and ≥1 attached amount 0.95; addMember with a name 0.9, without 0.6; start/close/undo/repeat/help/cancel/absent/loan with member+amount 0.9; balance with member 0.9; yes/no 0.9; amount 0.8; member 0.7; partial entry/loan 0.6; unknown 0.
 
 ### Must-pass examples (members = seed)
 
@@ -214,11 +215,17 @@ Every committed ledger change in an open meeting first pushes `{ memberId, ledge
 | micBlocked | माइक की अनुमति नहीं मिली। कीपैड से चलाइए। | Microphone permission was denied. Please use the keypad. |
 | speechOffline | इंटरनेट नहीं है, आवाज़ पहचान बंद है। कीपैड से चलाइए। | No internet, so voice recognition is off. Please use the keypad. |
 | speechUnsupported | इस ब्राउज़र में आवाज़ पहचान नहीं है। कीपैड या टाइप से चलाइए। | This browser has no voice recognition. Please use the keypad or type. |
+| addMemberConfirm | {name} को नया सदस्य जोड़ें? | Add {nameEn} as a new member? |
+| memberAdded | {name} समूह में जुड़ गईं। अब {n} सदस्य हैं। | {nameEn} has joined. The group now has {n} members. |
+| memberExists | {name} पहले से समूह में हैं। कोई और हों तो नाम के साथ पहचान जोड़िए, जैसे बड़ी या छोटी। | {nameEn} is already in the group. If this is someone else, add something to tell them apart. |
+| addMemberHow | नए सदस्य का नाम साथ में बोलिए, जैसे: नया सदस्य कविता देवी। | Say the new member's name too, for example: new member Kavita Devi. |
+| groupFull | समूह में {max} से ज़्यादा सदस्य नहीं हो सकते। | A group can have at most {max} members. |
 
 Readback parts: include savings when > 0 or when repayment is 0; include repayment when > 0; include "कर्ज़ बाकी" when the member's loan after this entry > 0 or repayment > 0.
 
 ### Transitions (mode → input → result)
 
+- **idle and ready**: addMember with a name → confirm addMember (`addMemberConfirm`); a name already in the group (same name in either script) → `memberExists`; no name → `addMemberHow`; 40 members → `groupFull`. हाँ → the member joins with nothing saved or owed (`memberAdded`, earcon `saved`, undo snapshot pushed); नहीं → `cancelled`. This confirm needs no open meeting and does not switch to the meeting screen.
 - **idle**: startMeeting → `startMeeting()` ledger, line `start`, earcon `start`, view `meeting`, mode ready. balance/help/repeat work. Any entry-type intent → `noMeeting`.
 - **ready**:
   - entry with matched member and ≥1 amount → validate (below) → confirm entry (`readback`, card pending, expectsReply).
@@ -268,7 +275,10 @@ Screens (bottom nav: होम, बैठक, बही, सेटिंग):
 - **Keypad**: number pad with large keys (1–9, 0, 00, ⌫, OK) and a member picker grid; also a full entry form (member, savings, repayment, loan, absent) used when `forceKeypad` is on or voice is unavailable → `submitForm`.
 - **Passbook**: member name, total savings, loan left, last 6 entries (date, savings, instalment, loan); "सुनाओ" button reads a summary aloud via `speakLines`.
 - **Books**: tabs कार्यवाही (minutes per meeting), बचत खाता, कर्ज़ खाता, रोकड़ बही, बैंक सारांश; share (Web Share API, fallback copy) and print (print stylesheet).
-- **Settings**: English captions, hands-free, speech rate, keypad mode, run demo meeting, export / import JSON, reset demo data (confirm), voice command list (Hindi + English), about.
+- **Group** (`screens/Group.tsx`): set up a new group or edit the open one. Group name and village (each with a dictation mic), usual savings; from the paper books: start date and cash in the box (locked with an explanation after the first meeting); members: name (mic), Latin spelling shown under it, "और जानकारी" for other names and opening savings / loan left; remove only members without records (others show a lock); "सदस्य जोड़ें" and "बोलकर नाम जोड़ें" (several names in one go: "सुनीता, कविता और गीता"). Amounts take Devanagari or Latin digits. On save: problems in both languages in a focused summary at the top, each linked to its field, plus inline under the field; success is spoken.
+- **Groups** (`screens/Groups.tsx`, from the group name in the header): every group on this phone with members, last meeting or "meeting in progress"; tap to open; "नया समूह जोड़ें". Each group's books are stored apart (`bolti-bahi.ledger.v1` for the open one, `bolti-bahi.shelf.v1` for the rest); a switch writes both copies before dropping one. The untouched sample makes way for the first real group; a sample that was used stays on the list.
+- Home shows a "नमूना समूह" card with "अपना समूह बनाएँ" while the sample group is open.
+- **Settings**: group and members (edit, add another group, all groups), English captions, hands-free, speech rate, keypad mode, run demo meeting, export / import JSON, reset demo data (confirm), voice command list (Hindi + English), about.
 - Banners: offline chip "ऑफ़लाइन — कीपैड मोड"; no-Hindi-voice chip; mic blocked / unsupported / insecure context full explanation with retry and keypad; all derived from `voice.caps` and `voice.lastError`.
 - Demo meeting (`src/ui/demoScript.ts`): scripted utterances fed through `submitText`-like path with `source: 'demo'`, speaking the replies, so judges without a microphone can watch a full meeting including a correction.
 - PWA: `public/manifest.webmanifest`, `public/sw.js` (network-first for navigation, cache-first for hashed assets, versioned cache), SVG icons; registered only in production builds.

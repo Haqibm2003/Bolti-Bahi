@@ -3,17 +3,11 @@ import { AudioLines, Ear, Grid3x3, Keyboard, LoaderCircle, Mic, MicOff, SendHori
 import { useState, type FormEvent } from 'react'
 import type { AppApi, EngineMode, KeypadField } from '../contracts'
 import { EntryForm, Keypad } from './Keypad'
+import { voiceBlocked } from './mic'
 import { Action, T } from './parts'
 import { useApp } from './store'
 
 type Panel = 'none' | 'keypad' | 'type'
-
-/** Whether the microphone can work right now; if not, the keypad takes over. */
-function voiceBlocked({ voice, settings }: AppApi): boolean {
-  const { caps, lastError } = voice
-  const refused = lastError === 'not-allowed' || lastError === 'service-not-allowed' || lastError === 'unsupported'
-  return settings.forceKeypad || !caps.secureContext || !caps.recognition || !caps.online || refused
-}
 
 /** The keypad field that answers the current question, if it has one. */
 function questionField(mode: EngineMode): KeypadField | null {

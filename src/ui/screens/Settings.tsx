@@ -1,6 +1,7 @@
-import { Download, PlayCircle, RotateCcw, Square, Upload } from 'lucide-react'
+import { Download, Layers, PlayCircle, Plus, RotateCcw, Square, Upload, UserPen } from 'lucide-react'
 import { useRef, useState } from 'react'
 import { todayISO } from '../../domain/format'
+import { isSampleGroup } from '../../domain/group'
 import { exportFileName, SPEECH_RATE } from '../../domain/storage'
 import { Action, Card, T, Title } from '../parts'
 import { useApp } from '../store'
@@ -13,6 +14,7 @@ const COMMANDS: { hi: string; en: string }[] = [
   { hi: 'गीता नहीं आई', en: 'Geeta is absent' },
   { hi: 'सविता का हिसाब बताओ', en: "Savita's balance" },
   { hi: 'पिछला हटाओ', en: 'Undo the last entry' },
+  { hi: 'नया सदस्य कविता देवी', en: 'Add Kavita Devi as a new member' },
   { hi: 'फिर से बोलो / मदद / रद्द करो', en: 'Repeat / help / cancel' },
   { hi: 'बैठक बंद करो', en: 'Close the meeting' },
 ]
@@ -34,8 +36,29 @@ function Toggle({ hi, en, on, onChange }: { hi: string; en: string; on: boolean;
   )
 }
 
+function GroupCard() {
+  const { ledger, groups, editGroup, setView } = useApp()
+  const sample = isSampleGroup(ledger)
+  return (
+    <Card className="space-y-2">
+      <Title hi="समूह और सदस्य" en="Group and members" />
+      <Action hi="नाम, सदस्य और शुरुआती रकम" en="Edit names, members and opening amounts" icon={UserPen} className="w-full" onClick={() => editGroup('edit')} />
+      <Action
+        hi={sample ? 'अपना समूह बनाएँ' : 'दूसरा समूह जोड़ें'}
+        en={sample ? 'Set up your own group' : 'Add another group'}
+        icon={Plus}
+        className="w-full"
+        onClick={() => editGroup('new')}
+      />
+      {groups.length > 1 && (
+        <Action hi={`सभी समूह (${groups.length})`} en="All groups on this phone" icon={Layers} className="w-full" onClick={() => setView('groups')} />
+      )}
+    </Card>
+  )
+}
+
 function Backup() {
-  const { exportData, importData, resetData, ledger } = useApp()
+  const { exportData, importData, resetData, ledger, groups } = useApp()
   const file = useRef<HTMLInputElement>(null)
   const [message, setMessage] = useState<{ hi: string; en: string; ok: boolean } | null>(null)
   const [confirming, setConfirming] = useState(false)
@@ -76,8 +99,8 @@ function Backup() {
       {confirming ? (
         <div className="grid grid-cols-2 gap-2">
           <Action
-            hi="हाँ, सब मिटाओ"
-            en="Yes, erase everything"
+            hi={groups.length > 1 ? `हाँ, सभी ${groups.length} समूह मिटाओ` : 'हाँ, सब मिटाओ'}
+            en={groups.length > 1 ? `Yes, erase all ${groups.length} groups` : 'Yes, erase everything'}
             tone="bad"
             onClick={() => {
               resetData()
@@ -129,6 +152,7 @@ export function Settings() {
           />
         </label>
       </Card>
+      <GroupCard />
       <Card>
         <Title hi="क्या-क्या बोल सकते हैं" en="What you can say" />
         <ul className="space-y-2">

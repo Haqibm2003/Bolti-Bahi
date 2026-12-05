@@ -22,6 +22,7 @@ import {
   whichSlot,
   withSlot,
 } from './entries'
+import { proposeMember } from './members'
 import * as say from './messages'
 import { ordinalIn } from './ordinal'
 import {
@@ -101,6 +102,8 @@ function idle(t: Turn, intent: Intent): Reply {
       return start(t)
     case 'balance':
       return askBalance(t, intent.member)
+    case 'addMember':
+      return proposeMember(t, intent.name)
     case 'undo':
       return { mode: t.engine.mode, say: [say.nothingToUndo()], earcon: 'warn' }
     case 'entry':
@@ -128,6 +131,8 @@ function ready(t: Turn, intent: Intent): Reply {
       return startAbsent(t, intent.member)
     case 'balance':
       return askBalance(t, intent.member)
+    case 'addMember':
+      return proposeMember(t, intent.name)
     case 'undo':
       return askUndo(t)
     case 'member':

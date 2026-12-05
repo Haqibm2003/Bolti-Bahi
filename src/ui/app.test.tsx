@@ -2,6 +2,8 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import App from '../App'
+import type { GroupDraft } from '../contracts'
+import { draftOf } from '../domain/group'
 import { memberBalance, openMeeting } from '../domain/ledger'
 import { readLedger, type StorageLike } from '../domain/storage'
 import { VoiceController } from '../speech'
@@ -107,5 +109,85 @@ describe('app', () => {
     act(() => store.actions.setView('settings'))
     fireEvent.click(screen.getByRole('switch', { name: /English captions/ }))
     expect(screen.queryByText('English captions')).toBeNull()
+  })
+})
+
+describe('groups on one phone', () => {
+  const durga = (name = 'दुर्गा स्वयं सहायता समूह'): GroupDraft => ({
+    name,
+    village: 'सीतापुर',
+    usualSavings: 50,
+    openingDate: '2026-12-01',
+    openingCash: 1500,
+    members: [
+      { name: 'सुनीता देवी', aliases: '', savings: 600, loan: 2000 },
+      { name: 'कविता देवी', aliases: '', savings: 0, loan: 0 },
+    ],
+  })
+
+  it('sets up a group in place of the untouched sample, and keeps it after a reload', async () => {
+    const { store, storage } = setup()
+    expect(store.actions.saveGroup('new', durga(' '))).toMatchObject({ ok: false })
+    expect(store.actions.saveGroup('new', durga())).toEqual({ ok: true })
+    expect(store.getSnapshot().groups.map((g) => g.name)).toEqual(['दुर्गा स्वयं सहायता समूह'])
+    await say(store, 'बैठक शुरू करो', 'सुनीता, बचत पचास', 'हाँ')
+    const reloaded = setup(storage).store.getSnapshot()
+    expect(reloaded.ledger.group.name).toBe('दुर्गा स्वयं सहायता समूह')
+    expect(memberBalance(reloaded.ledger, reloaded.ledger.group.members[0].id)).toEqual({ savings: 650, loan: 2000 })
+  })
+
+  it("switches between groups and keeps each group's books", async () => {
+    const { store, storage } = setup()
+    store.actions.saveGroup('new', durga())
+    const durgaId = store.getSnapshot().ledger.group.id
+    store.actions.saveGroup('new', durga('लक्ष्मी महिला मंडल'))
+    expect(store.getSnapshot().groups.map((g) => g.name)).toEqual(['लक्ष्मी महिला मंडल', 'दुर्गा स्वयं सहायता समूह'])
+    await say(store, 'बैठक शुरू करो')
+    store.actions.openGroup(durgaId)
+    expect(store.getSnapshot().ledger.group.id).toBe(durgaId)
+    expect(openMeeting(store.getSnapshot().ledger)).toBeUndefined()
+    const reloaded = setup(storage).store.getSnapshot()
+    expect(reloaded.ledger.group.id).toBe(durgaId)
+    expect(reloaded.groups.map((g) => g.meetingOpen)).toEqual([false, true])
+  })
+
+  it('keeps a sample that was used, edits members, and erases every group on reset', async () => {
+    const { store } = setup()
+    await say(store, 'नया सदस्य कविता देवी', 'हाँ')
+    store.actions.saveGroup('new', durga())
+    expect(store.getSnapshot().groups.map((g) => g.id)).toContain('g-lakshmi')
+    const edited = draftOf(store.getSnapshot().ledger)
+    edited.members.push({ name: 'गीता देवी', aliases: '', savings: 0, loan: 0 })
+    expect(store.actions.saveGroup('edit', edited)).toEqual({ ok: true })
+    expect(store.getSnapshot().ledger.group.members).toHaveLength(3)
+    store.actions.resetData()
+    expect(store.getSnapshot().groups.map((g) => g.id)).toEqual(['g-lakshmi'])
+  })
+
+  it('restores a backup beside the open group without making a second copy', () => {
+    const { store } = setup()
+    store.actions.saveGroup('new', durga())
+    const backup = store.actions.exportData()
+    store.actions.saveGroup('new', durga('दूसरा समूह'))
+    expect(store.actions.importData(backup)).toEqual({ ok: true })
+    expect(store.getSnapshot().groups.map((g) => g.name)).toEqual(['दुर्गा स्वयं सहायता समूह', 'दूसरा समूह'])
+  })
+
+  it('sets up a group on the form, naming what is missing first', async () => {
+    const { store } = setup()
+    render(<App store={store} />)
+    fireEvent.click(screen.getByRole('button', { name: /^अपना समूह बनाएँ/ }))
+    fireEvent.click(screen.getByRole('button', { name: /^सहेजें/ }))
+    await settled()
+    expect(screen.getByRole('alert').textContent).toContain('समूह का नाम लिखिए')
+    fireEvent.change(screen.getByLabelText(/^समूह का नाम/), { target: { value: 'दुर्गा समूह' } })
+    fireEvent.change(screen.getByLabelText(/^सदस्य 1 का नाम/), { target: { value: 'सुनीता देवी' } })
+    fireEvent.click(screen.getByRole('button', { name: /^सदस्य जोड़ें/ }))
+    fireEvent.change(screen.getByLabelText(/^सदस्य 2 का नाम/), { target: { value: 'कविता देवी' } })
+    fireEvent.click(screen.getByRole('button', { name: /^सहेजें/ }))
+    await settled()
+    expect(store.getSnapshot().ledger.group.members.map((m) => m.name)).toEqual(['सुनीता देवी', 'कविता देवी'])
+    expect(screen.queryByText(/यह नमूना समूह है/)).toBeNull()
+    expect(screen.getAllByText(/दुर्गा समूह/).length).toBeGreaterThan(0)
   })
 })

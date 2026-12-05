@@ -20,6 +20,10 @@ export const STORAGE_KEYS = {
   ledger: 'bolti-bahi.ledger.v1',
   /** The last stored ledger that failed validation, kept so a group's books are never silently lost. */
   unreadableLedger: 'bolti-bahi.ledger.v1.unreadable',
+  /** The other groups' books on this phone; the open group's are under `ledger`. */
+  shelf: 'bolti-bahi.shelf.v1',
+  /** Shelf entries that failed validation, kept for the same reason. */
+  unreadableShelf: 'bolti-bahi.shelf.v1.unreadable',
   settings: 'bolti-bahi.settings.v1',
 } as const
 
@@ -87,6 +91,39 @@ export function saveLedger(state: LedgerState, storage: StorageLike | null = bro
   return setItem(storage, STORAGE_KEYS.ledger, () => {
     const json = JSON.stringify(state)
     decodeLedger(JSON.parse(json))
+    return json
+  })
+}
+
+/* ───────────────────────────── Shelf: the other groups ───────────────────────────── */
+
+/**
+ * The other groups kept on this phone, each validated on its own so one damaged book never
+ * hides the rest. A copy of the open group (`openId`), left by an interrupted switch, is dropped.
+ */
+export function readShelf(openId: string, storage: StorageLike | null = browserStorage()): LedgerState[] {
+  const raw = storage ? getItem(storage, STORAGE_KEYS.shelf) : undefined
+  const list = raw ? parseJson(raw) : undefined
+  if (!Array.isArray(list)) return []
+  const shelf: LedgerState[] = []
+  const damaged: unknown[] = []
+  for (const item of list) {
+    try {
+      const state = decodeLedger(item)
+      if (state.group.id !== openId && !shelf.some((s) => s.group.id === state.group.id)) shelf.push(state)
+    } catch {
+      damaged.push(item)
+    }
+  }
+  if (damaged.length > 0) setItem(storage, STORAGE_KEYS.unreadableShelf, () => JSON.stringify(damaged))
+  return shelf
+}
+
+/** False when the shelf could not be stored, or a book on it would not load back. */
+export function saveShelf(shelf: readonly LedgerState[], storage: StorageLike | null = browserStorage()): boolean {
+  return setItem(storage, STORAGE_KEYS.shelf, () => {
+    const json = JSON.stringify(shelf)
+    for (const item of JSON.parse(json) as unknown[]) decodeLedger(item)
     return json
   })
 }

@@ -1,5 +1,6 @@
-import { ChevronRight, CirclePlay, Landmark, PlayCircle } from 'lucide-react'
+import { ChevronRight, CirclePlay, Landmark, PlayCircle, UserPlus } from 'lucide-react'
 import { dateEn, dateHi, rupees } from '../../domain/format'
+import { isSampleGroup } from '../../domain/group'
 import { closedMeetings, expectedCash, groupTotals, meetingTotals, memberBalance, openMeeting } from '../../domain/ledger'
 import { Action, Card, Stat, T, Title } from '../parts'
 import { useApp } from '../store'
@@ -44,11 +45,29 @@ function LastMeeting() {
   )
 }
 
+/** The sample group is for trying the app; the way to a real group is right on top. */
+function SampleNotice() {
+  const { ledger, practice, editGroup } = useApp()
+  if (practice || !isSampleGroup(ledger)) return null
+  return (
+    <Card className="space-y-2 border-2 border-gold bg-gold-soft">
+      <p className="leading-snug font-semibold">
+        <T
+          hi="यह नमूना समूह है: बेझिझक आज़माइए। अपनी बही के लिए अपना समूह बनाइए।"
+          en="This is a sample group to try things on. For your own books, set up your group."
+        />
+      </p>
+      <Action hi="अपना समूह बनाएँ" en="Set up your group" icon={UserPlus} className="w-full" onClick={() => editGroup('new')} />
+    </Card>
+  )
+}
+
 export function Home() {
   const { ledger, openPassbook } = useApp()
   const totals = groupTotals(ledger)
   return (
     <div className="space-y-4">
+      <SampleNotice />
       <Card className="grid grid-cols-2 gap-x-3 gap-y-2">
         <Stat big hi="पेटी में" en="Cash in the box" value={rupees(totals.cash)} />
         <Stat big hi="कुल बचत" en="Total savings" value={rupees(totals.savings)} />

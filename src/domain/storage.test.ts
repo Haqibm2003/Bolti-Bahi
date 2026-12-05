@@ -11,8 +11,10 @@ import {
   loadSettings,
   normalizeSettings,
   readLedger,
+  readShelf,
   saveLedger,
   saveSettings,
+  saveShelf,
   STORAGE_KEYS,
   type StorageLike,
 } from './storage'
@@ -328,5 +330,34 @@ describe('export and import', () => {
 
   it('names export files after the group and date', () => {
     expect(exportFileName(createSeed(), '2026-11-29')).toBe('bolti-bahi-lakshmi-swayam-sahayata-samooh-2026-11-29.json')
+  })
+})
+
+describe('the shelf of other groups', () => {
+  const other = (id: string): LedgerState => {
+    const seed = createSeed()
+    return { ...seed, group: { ...seed.group, id } }
+  }
+
+  it('reads each group on its own and keeps a damaged one aside', () => {
+    const { storage, data } = memoryStorage()
+    expect(saveShelf([other('g-a'), other('g-b')], storage)).toBe(true)
+    const [a, b] = JSON.parse(data.get(STORAGE_KEYS.shelf)!) as unknown[]
+    data.set(STORAGE_KEYS.shelf, JSON.stringify([a, { version: 1, group: 'broken' }, b]))
+    expect(readShelf('g-open', storage).map((s) => s.group.id)).toEqual(['g-a', 'g-b'])
+    expect(data.get(STORAGE_KEYS.unreadableShelf)).toContain('broken')
+  })
+
+  it('drops copies of the open group and repeats left by an interrupted switch', () => {
+    const { storage } = memoryStorage()
+    saveShelf([other('g-a'), other('g-b'), other('g-a')], storage)
+    expect(readShelf('g-b', storage).map((s) => s.group.id)).toEqual(['g-a'])
+  })
+
+  it('reads nothing from empty, blocked or garbled storage', () => {
+    expect(readShelf('g', memoryStorage().storage)).toEqual([])
+    expect(readShelf('g', hostile)).toEqual([])
+    expect(readShelf('g', memoryStorage({ [STORAGE_KEYS.shelf]: '{oops' }).storage)).toEqual([])
+    expect(saveShelf([], hostile)).toBe(false)
   })
 })

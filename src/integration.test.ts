@@ -93,10 +93,49 @@ describe('a meeting by voice', () => {
   })
 })
 
+describe('members by voice', () => {
+  it('adds a member between meetings, who can then give her entry', () => {
+    const s = meeting()
+    const asked = s.say('नया सदस्य कविता देवी')
+    expect(hi(asked)).toEqual(['कविता देवी को नया सदस्य जोड़ें?'])
+    expect(asked.view).toBeNull()
+    expect(spoken(s, 'हाँ')).toBe('कविता देवी समूह में जुड़ गईं। अब 13 सदस्य हैं।')
+    const kavita = s.ledger.group.members.at(-1)!
+    expect(kavita).toMatchObject({ name: 'कविता देवी', nameLatin: 'Kavita Devi' })
+    expect(memberBalance(s.ledger, kavita.id)).toEqual({ savings: 0, loan: 0 })
+    expect(importLedger(exportLedger(s.ledger))).toEqual({ ok: true, state: s.ledger })
+
+    s.script('बैठक शुरू करो')
+    expect(spoken(s, 'कविता बचत सौ')).toBe('कविता देवी। बचत 100 रुपये। सही है?')
+    s.script('हाँ')
+    expect(memberBalance(s.ledger, kavita.id)).toEqual({ savings: 100, loan: 0 })
+  })
+
+  it('refuses a name already in the group and asks for a missing name', () => {
+    const s = meeting()
+    expect(spoken(s, 'नया सदस्य सविता देवी')).toContain('सविता देवी पहले से समूह में हैं।')
+    expect(spoken(s, 'नया सदस्य जोड़ो')).toContain('नया सदस्य कविता देवी')
+    s.script('नया सदस्य कविता देवी', 'नहीं')
+    expect(s.ledger.group.members).toHaveLength(12)
+  })
+
+  it('adds during a meeting, and undo takes her out again', () => {
+    const s = meeting()
+    s.script('बैठक शुरू करो')
+    const before = s.ledger
+    s.script('कविता देवी को सदस्य बनाओ', 'हाँ')
+    expect(s.ledger.group.members).toHaveLength(13)
+    expect(spoken(s, 'पिछला हटाओ')).toBe('पिछला बदलाव हटाएँ?')
+    s.script('हाँ')
+    expect(s.ledger).toEqual(before)
+  })
+})
+
 describe('robustness', () => {
   const LINES = [
     'बैठक शुरू करो', 'सविता बचत सौ किस्त पाँच सौ', 'सविता', 'बचत', 'बचत सौ', 'सरविता बचत सौ', 'सविता 100', 'किस्त', 'नाम', '500', 'हाँ', 'नहीं',
     'रेखा को पाँच हज़ार का कर्ज़', 'गीता नहीं आई', 'मेरा हिसाब बताओ', 'पिछला हटाओ', 'बदलो', 'जोड़ो', 'रद्द करो', 'मदद', 'फिर से बोलो', 'बैठक बंद करो', 'क ख ग', '',
+    'नया सदस्य कविता देवी', 'नया सदस्य', 'कविता बचत सौ',
   ]
   const TAPS: TapAction[] = ['yes', 'no', 'cancel', 'repeat', 'help', 'start', 'close', 'undo']
 

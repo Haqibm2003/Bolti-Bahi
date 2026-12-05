@@ -192,13 +192,15 @@ function settle(engine: EngineState, ledger: LedgerState): EngineState {
   const { mode } = engine
   const open = openMeeting(ledger) !== undefined
   if (mode.kind === 'idle') return open ? { ...engine, mode: { kind: 'ready' } } : engine
-  const fits = (open || isBalanceMode(mode)) && modeMembers(mode).every((id) => memberById(ledger, id))
+  const fits = (open || needsNoMeeting(mode)) && modeMembers(mode).every((id) => memberById(ledger, id))
   return fits ? engine : { ...engine, mode: baseMode(ledger), failures: 0 }
 }
 
-/** Asking whose balance to read: the only question that needs no open meeting. */
-function isBalanceMode(mode: EngineMode): boolean {
+/** The questions that need no open meeting: whose balance to read, and adding a member. */
+function needsNoMeeting(mode: EngineMode): boolean {
   switch (mode.kind) {
+    case 'confirm':
+      return mode.action.kind === 'addMember'
     case 'askMember':
     case 'chooseMember':
       return isBalanceQuery(mode.draft)
@@ -245,7 +247,7 @@ function actionMembers(action: PendingAction): MemberId[] {
 const optional = (id: MemberId | undefined): MemberId[] => (id === undefined ? [] : [id])
 
 /** Somewhere in an entry or close flow, where the meeting screen holds the card and the buttons. */
-const inMeetingFlow = (mode: EngineMode): boolean => mode.kind !== 'idle' && mode.kind !== 'ready' && !isBalanceMode(mode)
+const inMeetingFlow = (mode: EngineMode): boolean => mode.kind !== 'idle' && mode.kind !== 'ready' && !needsNoMeeting(mode)
 
 function finish(t: Turn, reply: Reply): EngineOutput {
   const failures = reply.failures === 'keep' ? t.engine.failures : (reply.failures ?? 0)

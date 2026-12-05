@@ -2,8 +2,21 @@
  * The app's state and its one pipeline: input → engine → books → speech → (maybe) listen.
  * Plain TypeScript, so the whole app can be tested without React or a browser.
  */
-import type { AppApi, Draft, EngineInput, LedgerState, MemberId, Say, Settings, TapAction, TranscriptLine, View } from '../contracts'
+import type {
+  AppApi,
+  Draft,
+  EngineInput,
+  GroupSummary,
+  LedgerState,
+  MemberId,
+  Say,
+  Settings,
+  TapAction,
+  TranscriptLine,
+  View,
+} from '../contracts'
 import { num, todayISO } from '../domain/format'
+import { applyDraft, cleanName, createGroup, isPristineSample, summarize } from '../domain/group'
 import { createSeed } from '../domain/seed'
 import {
   exportLedger,
@@ -11,8 +24,10 @@ import {
   loadSettings,
   normalizeSettings,
   readLedger,
+  readShelf,
   saveLedger,
   saveSettings,
+  saveShelf,
   type StorageLike,
 } from '../domain/storage'
 import { initialEngine, step } from '../engine'
@@ -64,6 +79,8 @@ export class AppStore {
   #state: AppState
   /** The group's own books while the practice books are on screen. */
   #realLedger: LedgerState | null = null
+  /** The other groups kept on this phone. */
+  #shelf: LedgerState[] = []
   /** Bumped by every new turn, so a finished older turn never opens the microphone. */
   #turn = 0
   #demoId = 0
@@ -73,6 +90,7 @@ export class AppStore {
     this.#storage = storage
     this.#wait = wait ?? ((ms) => new Promise((done) => setTimeout(done, ms)))
     const loaded = readLedger(storage)
+    this.#shelf = readShelf(loaded.state.group.id, storage)
     this.#state = {
       ledger: loaded.state,
       engine: initialEngine(loaded.state),
@@ -85,6 +103,8 @@ export class AppStore {
       demoRunning: false,
       demoNote: null,
       practice: false,
+      groups: this.#groupList(loaded.state),
+      groupForm: 'edit',
       storageNotice: loaded.status === 'unavailable' ? 'unsaved' : loaded.status === 'unreadable' ? 'unreadable' : null,
     }
     this.actions = this.#createActions()
@@ -116,6 +136,7 @@ export class AppStore {
       keypad: out.keypad,
       view: out.view ?? (out.card ? 'meeting' : before.view),
       passbookMemberId: out.passbookMemberId ?? before.passbookMemberId,
+      groups: out.ledger !== before.ledger && !before.practice ? this.#groupList(out.ledger) : before.groups,
       transcript: [
         ...(started ? [] : before.transcript),
         ...this.#heard(input, now),
@@ -180,6 +201,24 @@ export class AppStore {
     this.voice.stopListening()
     this.voice.cancelSpeech()
     this.#update({ ledger, engine: initialEngine(ledger), transcript: [], card: null, keypad: null, passbookMemberId: null, ...patch })
+  }
+
+  /** The open group first, then the shelf. */
+  #groupList(open: LedgerState, shelf: readonly LedgerState[] = this.#shelf): GroupSummary[] {
+    return [summarize(open), ...shelf.map(summarize)]
+  }
+
+  /**
+   * Opens other books. The open group goes onto the shelf unless it is the untouched sample or
+   * `next` is a newer copy of it. Both copies are stored before one is dropped, so a failed write never loses a group.
+   */
+  #switchTo(next: LedgerState, patch: Partial<AppState> = {}): void {
+    const current = this.#state.ledger
+    const others = this.#shelf.filter((s) => s.group.id !== next.group.id && s.group.id !== current.group.id)
+    const shelf = !isPristineSample(current) && current.group.id !== next.group.id ? [current, ...others] : others
+    const stored = saveShelf([...shelf, next], this.#storage) && saveLedger(next, this.#storage) && saveShelf(shelf, this.#storage)
+    this.#shelf = shelf
+    this.#open(next, { ...patch, groups: this.#groupList(next, shelf), storageNotice: stored ? null : 'unsaved' })
   }
 
   async #playDemo(): Promise<void> {
@@ -253,9 +292,43 @@ export class AppStore {
         this.#realLedger = null
         this.#open(real, { practice: false, view: 'home' })
       },
+      editGroup: (groupForm) => {
+        this.actions.exitPractice()
+        this.#update({ view: 'group', groupForm })
+      },
+      saveGroup: (form, draft) => {
+        this.actions.exitPractice()
+        const result = form === 'new' ? createGroup(draft, newId) : applyDraft(this.#state.ledger, draft, newId)
+        if (!result.ok) return result
+        if (form === 'new') {
+          this.#switchTo(result.state, { view: 'home' })
+        } else {
+          // Edited books: the conversation so far stays, the engine starts afresh on the new member list.
+          this.#open(result.state, { view: 'home', transcript: this.#state.transcript, groups: this.#groupList(result.state) })
+          this.#save()
+        }
+        return { ok: true }
+      },
+      openGroup: (groupId) => {
+        this.actions.exitPractice()
+        const next = this.#shelf.find((s) => s.group.id === groupId)
+        if (next) this.#switchTo(next, { view: 'home' })
+        else this.#update({ view: 'home' })
+      },
+      dictate: async () => {
+        this.#stopDemo()
+        this.#turn++
+        this.voice.cancelSpeech()
+        this.voice.stopListening()
+        const outcome = await this.voice.listen()
+        return outcome.kind === 'result' ? cleanName(outcome.alternatives[0] ?? '') || null : null
+      },
       resetData: () => {
         this.actions.exitPractice()
-        this.#open(createSeed(), { view: 'home' })
+        this.#shelf = []
+        saveShelf([], this.#storage)
+        const seed = createSeed()
+        this.#open(seed, { view: 'home', groups: this.#groupList(seed) })
         this.#save()
       },
       exportData: () => exportLedger(this.#realLedger ?? this.#state.ledger),
@@ -263,8 +336,7 @@ export class AppStore {
         const result = importLedger(json)
         if (!result.ok) return result
         this.actions.exitPractice()
-        this.#open(result.state, { view: 'home' })
-        this.#save()
+        this.#switchTo(result.state, { view: 'home' })
         return { ok: true }
       },
     }

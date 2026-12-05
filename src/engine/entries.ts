@@ -5,6 +5,7 @@
  */
 import type { CardView, Draft, Entry, Intent, LedgerState, Member, MemberId, PendingAction, Say, Slot } from '../contracts'
 import { cashInBox, entryFor, isValidAmount, memberBalance, openMeeting } from '../domain/ledger'
+import { memberQuestion } from './members'
 import * as say from './messages'
 import { baseMode, hasAmounts, memberById, type Reply, speakable, type Turn, type Who } from './turn'
 
@@ -199,6 +200,8 @@ function question(t: Turn, action: PendingAction): Say[] {
     }
     case 'markMissingAbsent':
       return [say.closeMissing(action.memberIds.map((id) => speakable(ledger, id)))]
+    case 'addMember':
+      return memberQuestion(action.member)
   }
 }
 

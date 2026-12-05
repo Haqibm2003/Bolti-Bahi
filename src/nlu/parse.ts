@@ -1,5 +1,6 @@
 /** Turns one heard sentence into an intent (SPEC §4), by fixed rules: same words, same answer, every time. */
 import type { Intent, Member, MemberMatch, ParseResult, Slot } from '../contracts'
+import { newMemberName } from './addMember'
 import { conceptByFuzzyKey, conceptByKey, conceptBySpelling, isVerbDo, isWeakSavings, phraseAt, type Concept } from './lexicon'
 import { isName, matchMember, nameScore } from './names'
 import { tokenize } from './normalize'
@@ -174,6 +175,8 @@ function confidenceOf(intent: Intent): number {
       return intent.member.kind === 'matched' ? 0.9 : 0.6
     case 'member':
       return 0.7
+    case 'addMember':
+      return intent.name ? 0.9 : 0.6
     case 'amount':
     case 'field':
     case 'replace':
@@ -185,7 +188,8 @@ function confidenceOf(intent: Intent): number {
 }
 
 export function parseUtterance(text: string, members: Member[]): ParseResult {
-  const intent = decide(read(text, members), members)
+  const joining = newMemberName(text)
+  const intent: Intent = joining !== null ? { type: 'addMember', name: joining } : decide(read(text, members), members)
   return { text, intent, confidence: confidenceOf(intent) }
 }
 

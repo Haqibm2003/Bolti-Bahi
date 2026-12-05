@@ -1,10 +1,12 @@
-import { BookOpen, House, MicOff, Settings as Gear, TriangleAlert, Users, VolumeX, WifiOff, type LucideIcon } from 'lucide-react'
+import { BookOpen, ChevronDown, House, MicOff, Settings as Gear, TriangleAlert, Users, VolumeX, WifiOff, type LucideIcon } from 'lucide-react'
 import { useEffect, useRef, type ReactNode } from 'react'
 import type { AppApi, View } from './contracts'
 import type { AppStore } from './ui/appStore'
 import { ErrorBoundary } from './ui/ErrorBoundary'
 import { Action, T } from './ui/parts'
 import { Books } from './ui/screens/Books'
+import { GroupScreen } from './ui/screens/Group'
+import { Groups } from './ui/screens/Groups'
 import { Home } from './ui/screens/Home'
 import { Meeting } from './ui/screens/Meeting'
 import { Passbook } from './ui/screens/Passbook'
@@ -12,7 +14,21 @@ import { Settings } from './ui/screens/Settings'
 import { AppProvider, useApp } from './ui/store'
 import { VoiceDock } from './ui/VoiceDock'
 
-const SCREENS: Record<View, () => ReactNode> = { home: Home, meeting: Meeting, books: Books, passbook: Passbook, settings: Settings }
+const SCREENS: Record<View, () => ReactNode> = {
+  home: Home,
+  meeting: Meeting,
+  books: Books,
+  passbook: Passbook,
+  settings: Settings,
+  group: GroupScreen,
+  groups: Groups,
+}
+
+/** Screens with their own controls instead of the voice dock. */
+const NO_DOCK: ReadonlySet<View> = new Set(['books', 'settings', 'group', 'groups'])
+
+/** Sub-screens light up the tab they belong to. */
+const TAB_OF: Partial<Record<View, View>> = { passbook: 'home', group: 'home', groups: 'home' }
 
 const NAV: { view: View; hi: string; en: string; icon: LucideIcon }[] = [
   { view: 'home', hi: 'होम', en: 'Home', icon: House },
@@ -124,18 +140,28 @@ function Shell() {
         <h1 className="text-xl leading-tight font-extrabold">
           बोलती बही <span className="text-base font-semibold opacity-80">Bolti Bahi</span>
         </h1>
-        <p className="text-sm leading-tight opacity-90">
-          <T hi={`${group.name}, ${group.village}`} en={`${group.nameLatin}, ${group.villageLatin}`} />
-        </p>
+        <button
+          type="button"
+          onClick={() => setView('groups')}
+          className="-mx-1 flex min-h-11 w-full items-center gap-1 rounded-lg px-1 text-left text-sm leading-tight opacity-90"
+        >
+          <T
+            hi={[group.name, group.village].filter(Boolean).join(', ')}
+            en={[group.nameLatin, group.villageLatin].filter(Boolean).join(', ')}
+            className="min-w-0"
+          />
+          <ChevronDown aria-hidden className="size-5 shrink-0" />
+          <span className="sr-only">समूह बदलें (switch group)</span>
+        </button>
       </header>
       <Banners />
       <main ref={main} className="min-h-0 flex-1 overflow-y-auto p-4">
         <Screen />
       </main>
-      {view !== 'books' && view !== 'settings' && <VoiceDock />}
+      {!NO_DOCK.has(view) && <VoiceDock />}
       <nav aria-label="मुख्य (main)" className="no-print grid grid-cols-4 border-t border-line bg-card">
         {NAV.map(({ view: target, hi, en, icon: Icon }) => {
-          const current = target === view || (view === 'passbook' && target === 'home')
+          const current = target === (TAB_OF[view] ?? view)
           return (
             <button
               key={target}

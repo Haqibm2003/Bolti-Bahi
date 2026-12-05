@@ -17,6 +17,7 @@ import {
   unrecordedMembers,
 } from '../domain/ledger'
 import { actionCard, confirm, entryCardOf, type SaveAction, todaysEntry } from './entries'
+import { joinMember } from './members'
 import * as say from './messages'
 import { baseMode, pushUndo, type Reply, type Turn } from './turn'
 
@@ -29,6 +30,8 @@ export function commit(t: Turn, action: PendingAction): Reply {
       return undo(t)
     case 'markMissingAbsent':
       return markMissingAbsent(t, action.memberIds)
+    case 'addMember':
+      return joinMember(t, action.member)
     default:
       return save(t, action)
   }

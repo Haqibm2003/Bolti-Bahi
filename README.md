@@ -2,6 +2,8 @@
 
 A voice-first ledger for India's women's self-help groups. One shared phone sits in the middle of the circle; each woman speaks her own entry in Hindi, hears it read back with her new balance, and says "हाँ" to save it. At the close the app states the cash that should be in the box and the treasurer counts it aloud, so a gap is caught the same afternoon. Minutes, ledgers and a bank-ready summary write themselves.
 
+A group sets itself up in a few minutes from its paper books (names, savings and loans carried over, cash in the box), and one phone can keep several groups, because a bookkeeper or community resource person usually serves more than one.
+
 Built for *India Runs on Voice* (Scaler × Wispr Flow), small business track.
 
 ## Run it
@@ -28,6 +30,15 @@ The microphone needs Chrome or Edge (Android or desktop) on `localhost` or HTTPS
 - **Keypad**: the "कीपैड · Keypad" button, or automatically after two failed tries or when there is no microphone, network or speech support.
 - **English captions**: on by default, under every Hindi line.
 
+## Set up your own group
+
+The app opens on a sample group so you can try everything at once. For a real group, tap **अपना समूह बनाएँ · Set up your group** on the home screen:
+
+- Type or say the group's name and village, and each member's name. **बोलकर नाम जोड़ें** takes several names in one go: "सुनीता, कविता और गीता".
+- Under **और जानकारी · More**, copy each member's savings and loan from the paper books, and the cash in the box. These lock after the first meeting, so the books always add up.
+- New members can join later by voice ("नया सदस्य कविता देवी") or on the same screen from Settings.
+- Tap the group name at the top to switch groups or add another. Each group's books are kept apart on the phone; back each one up from Settings.
+
 ## Try these lines
 
 | Say | What happens |
@@ -40,6 +51,7 @@ The microphone needs Chrome or Edge (Android or desktop) on `localhost` or HTTPS
 | गीता नहीं आई | Marks her absent |
 | सविता का हिसाब बताओ | Opens her passbook and reads her balance |
 | पिछला हटाओ | Undoes the last entry |
+| नया सदस्य कविता देवी | "कविता देवी को नया सदस्य जोड़ें?", and हाँ adds her |
 | फिर से बोलो / मदद | Repeats the last line / lists what you can say |
 | बैठक बंद करो | Totals, expected cash, "गिनकर बताइए" |
 | पेटी में चार सौ | Counted cash: "हिसाब मिल गया", or the difference and a replay of every entry |
@@ -90,7 +102,7 @@ docs/SPEC.md        the behaviour spec the code and tests follow
 
 ## Tests
 
-`npm test` runs 313 tests: every module, whole meetings through the real parser and engine with exact Hindi lines and cash maths, a meeting run by touch alone in a simulated browser, and 6,000 random turns that must never crash, overpay a loan, or leave books that cannot be saved and reloaded. CI (`.github/workflows/ci.yml`) runs lint, tests and the build, then starts the Docker image and checks that port 3000 serves the app.
+`npm test` runs 364 tests: every module, whole meetings through the real parser and engine with exact Hindi lines and cash maths, a meeting run by touch alone in a simulated browser, and 6,000 random turns that must never crash, overpay a loan, or leave books that cannot be saved and reloaded. CI (`.github/workflows/ci.yml`) runs lint, tests and the build, then starts the Docker image and checks that port 3000 serves the app.
 
 ## License
 

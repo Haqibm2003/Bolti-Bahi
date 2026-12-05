@@ -201,3 +201,22 @@ export const mismatchNext = (): Say =>
   line('दोबारा गिनकर बताइए, या बोलिए: ऐसे ही बंद करो।', 'Count again and tell me, or say: close anyway.')
 
 export const closedWithDiff = (): Say => line('अंतर दर्ज करके बैठक बंद।', 'Closed with the difference noted.')
+
+/* ───────────── members ───────────── */
+
+export const addMemberConfirm = (name: string, nameLatin: string): Say =>
+  line(`${name} को नया सदस्य जोड़ें?`, `Add ${nameLatin} as a new member?`)
+
+export const memberExists = (name: string, nameLatin: string): Say =>
+  line(
+    `${name} पहले से समूह में हैं। कोई और हों तो नाम के साथ पहचान जोड़िए, जैसे बड़ी या छोटी।`,
+    `${nameLatin} is already in the group. If this is someone else, add something to tell them apart.`,
+  )
+export const addMemberHow = (): Say =>
+  line('नए सदस्य का नाम साथ में बोलिए, जैसे: नया सदस्य कविता देवी।', "Say the new member's name too, for example: new member Kavita Devi.")
+
+export const memberAdded = (name: string, nameLatin: string, count: number): Say =>
+  line(`${name} समूह में जुड़ गईं। अब ${count} सदस्य हैं।`, `${nameLatin} has joined. The group now has ${count} members.`)
+
+export const groupFull = (max: number): Say =>
+  line(`समूह में ${max} से ज़्यादा सदस्य नहीं हो सकते।`, `A group can have at most ${max} members.`)
