@@ -5,6 +5,7 @@
 import type { Group, GroupDraft, GroupSummary, LedgerState, Member, MemberId, OpeningBalance, Problem } from '../contracts'
 import { transliterate } from '../nlu/transliterate'
 import { isValidAmount } from './ledger'
+import { DEFAULT_TERMS, isValidTerms, MAX_LOAN_MONTHS, MAX_MONTHLY_RATE } from './loans'
 import { createSeed } from './seed'
 
 /** The built-in sample group (see seed.ts); the home screen offers to replace it with the user's own. */
@@ -104,6 +105,8 @@ export function emptyDraft(today: string): GroupDraft {
     name: '',
     village: '',
     usualSavings: 100,
+    schedule: 'weekly',
+    loanTerms: { ...DEFAULT_TERMS },
     openingDate: today,
     openingCash: 0,
     members: [{ name: '', aliases: '', savings: 0, loan: 0 }],
@@ -116,6 +119,17 @@ export function checkDraft(d: GroupDraft): Problem[] {
   const add = (field: string, hi: string, en: string) => problems.push({ field, hi, en })
   if (!cleanName(d.name)) add('name', 'समूह का नाम लिखिए।', "Enter the group's name.")
   if (!isValidAmount(d.usualSavings)) add('usualSavings', 'सामान्य बचत सही रकम नहीं है।', 'Usual savings is not a valid amount.')
+  const { months } = d.loanTerms
+  if (!isValidTerms({ ...d.loanTerms, months: 1 })) {
+    add(
+      'monthlyRate',
+      `ब्याज 0 से ${MAX_MONTHLY_RATE}% महीना तक लिखिए, जैसे 1 या 1.5।`,
+      `Enter interest from 0 to ${MAX_MONTHLY_RATE}% a month, such as 1 or 1.5.`,
+    )
+  }
+  if (!Number.isInteger(months) || months < 1 || months > MAX_LOAN_MONTHS) {
+    add('loanMonths', `कर्ज़ वापसी 1 से ${MAX_LOAN_MONTHS} महीने में।`, `Loans are repaid over 1 to ${MAX_LOAN_MONTHS} months.`)
+  }
   if (!isValidAmount(d.openingCash)) add('openingCash', 'पेटी की रकम सही नहीं है।', 'Cash in the box is not a valid amount.')
   const named = d.members.filter((m) => cleanName(m.name))
   if (named.length === 0) add('members', 'कम से कम एक सदस्य जोड़िए।', 'Add at least one member.')
@@ -157,6 +171,8 @@ export function createGroup(
     village: cleanName(d.village),
     villageLatin: latinOf(d.village),
     usualSavings: d.usualSavings,
+    schedule: d.schedule,
+    loanTerms: { ...d.loanTerms },
     members,
     opening: { date: d.openingDate, cash: d.openingCash, balances },
   }
@@ -170,7 +186,10 @@ export function newMemberId(newId: () => string): MemberId {
 
 /* ───────────── changing an existing group ───────────── */
 
-export function updateGroupInfo(state: LedgerState, info: { name: string; village: string; usualSavings: number }): LedgerState {
+type GroupInfo = Pick<GroupDraft, 'name' | 'village' | 'usualSavings'> & Partial<Pick<GroupDraft, 'schedule' | 'loanTerms'>>
+
+/** Name, village and rules. New loan terms apply from the next meeting; past meetings keep theirs. */
+export function updateGroupInfo(state: LedgerState, info: GroupInfo): LedgerState {
   return {
     ...state,
     group: {
@@ -180,6 +199,8 @@ export function updateGroupInfo(state: LedgerState, info: { name: string; villag
       village: cleanName(info.village),
       villageLatin: latinOf(info.village),
       usualSavings: isValidAmount(info.usualSavings) ? info.usualSavings : state.group.usualSavings,
+      schedule: info.schedule ?? state.group.schedule,
+      loanTerms: info.loanTerms && isValidTerms(info.loanTerms) ? { ...info.loanTerms } : state.group.loanTerms,
     },
   }
 }
@@ -226,6 +247,8 @@ export function draftOf(state: LedgerState): GroupDraft {
     name: group.name,
     village: group.village,
     usualSavings: group.usualSavings,
+    schedule: group.schedule,
+    loanTerms: { ...group.loanTerms },
     openingDate: group.opening.date,
     openingCash: group.opening.cash,
     members: group.members.map((m) => ({

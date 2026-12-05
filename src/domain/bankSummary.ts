@@ -49,6 +49,8 @@ export interface BankSummary {
   borrowers: number
   loansGiven: number
   repaymentsReceived: number
+  /** The part of those repayments that was interest: the group's earnings on its loans. */
+  interestEarned: number
   cashInBox: number
   /** loans ÷ (loans + cash), whole %: how much of the group's money is working. */
   lentPct: number
@@ -84,6 +86,7 @@ export function bankSummary(state: LedgerState, asOf: string): BankSummary {
     borrowers: borrowers.length,
     loansGiven: sum(perMeeting.map((t) => t.loanGiven)),
     repaymentsReceived: sum(perMeeting.map((t) => t.repayment)),
+    interestEarned: totals.interestEarned,
     cashInBox: totals.cash,
     lentPct: percent(totals.loans, totals.loans + totals.cash),
   }
@@ -245,6 +248,9 @@ function bankLines(group: Group, f: BankFigures, checks: readonly PanchasutraChe
     ),
     say(`नया कर्ज़ दिया: ${rupees(f.loansGiven)}`, `Loans given: ${rupees(f.loansGiven)}`),
     say(`किस्त वापसी: ${rupees(f.repaymentsReceived)}`, `Repayments received: ${rupees(f.repaymentsReceived)}`),
+    ...(f.interestEarned > 0
+      ? [say(`ब्याज की कमाई: ${rupees(f.interestEarned)}`, `Interest earned: ${rupees(f.interestEarned)}`)]
+      : []),
     say(`पेटी में: ${rupees(f.cashInBox)}`, `Cash in box: ${rupees(f.cashInBox)}`),
     say(`पंचसूत्र: ${checks.length} में से ${passed} ठीक`, `Panchasutra: ${passed} of ${checks.length} met`),
     ...checks.map((c) =>

@@ -15,6 +15,7 @@ import {
   startMeeting,
   unrecordedMembers,
 } from './ledger'
+import { NO_INTEREST } from './loans'
 
 function state(): LedgerState {
   return {
@@ -26,6 +27,8 @@ function state(): LedgerState {
       village: 'गाँव',
       villageLatin: 'Village',
       usualSavings: 100,
+      schedule: 'weekly',
+      loanTerms: { ...NO_INTEREST },
       members: [
         { id: 'a', name: 'सविता देवी', nameLatin: 'Savita Devi', aliases: [] },
         { id: 'b', name: 'मीना देवी', nameLatin: 'Meena Devi', aliases: [] },
@@ -60,9 +63,9 @@ describe('ledger', () => {
     expect(meetingTotals(m)).toEqual({ savings: 200, repayment: 500, loanGiven: 300, present: 2, absent: 0, recorded: 2 })
     expect(expectedCash(m)).toBe(1400)
     expect(cashInBox(s)).toBe(1400)
-    expect(memberBalance(s, 'a')).toEqual({ savings: 600, loan: 1500 })
-    expect(memberBalance(s, 'b')).toEqual({ savings: 600, loan: 300 })
-    expect(groupTotals(s)).toEqual({ savings: 1200, loans: 1800, cash: 1400, members: 2 })
+    expect(memberBalance(s, 'a')).toEqual({ savings: 600, loan: 1500, interestDue: 0 })
+    expect(memberBalance(s, 'b')).toEqual({ savings: 600, loan: 300, interestDue: 0 })
+    expect(groupTotals(s)).toEqual({ savings: 1200, loans: 1800, interestDue: 0, interestEarned: 0, cash: 1400, members: 2 })
 
     s = closeMeeting(s, 1400, false, '2026-11-29T11:00:00.000Z')
     expect(openMeeting(s)).toBeUndefined()

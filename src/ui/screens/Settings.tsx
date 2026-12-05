@@ -42,7 +42,7 @@ function GroupCard() {
   return (
     <Card className="space-y-2">
       <Title hi="समूह और सदस्य" en="Group and members" />
-      <Action hi="नाम, सदस्य और शुरुआती रकम" en="Edit names, members and opening amounts" icon={UserPen} className="w-full" onClick={() => editGroup('edit')} />
+      <Action hi="नाम, सदस्य, ब्याज और शुरुआती रकम" en="Edit names, members, interest and opening amounts" icon={UserPen} className="w-full" onClick={() => editGroup('edit')} />
       <Action
         hi={sample ? 'अपना समूह बनाएँ' : 'दूसरा समूह जोड़ें'}
         en={sample ? 'Set up your own group' : 'Add another group'}

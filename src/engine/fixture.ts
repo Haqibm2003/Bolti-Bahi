@@ -20,6 +20,7 @@ import type {
   TapAction,
 } from '../contracts'
 import { cashInBox, closeMeeting, putEntry, startMeeting } from '../domain/ledger'
+import { NO_INTEREST } from '../domain/loans'
 import { advance, initialEngine } from './engine'
 
 const MEMBERS: readonly [MemberId, string, string, string[]][] = [
@@ -55,6 +56,8 @@ function group(): Group {
     village: 'मधुबनी',
     villageLatin: 'Madhubani',
     usualSavings: 100,
+    schedule: 'weekly',
+    loanTerms: { ...NO_INTEREST },
     members,
     opening: {
       date: '2026-10-25',

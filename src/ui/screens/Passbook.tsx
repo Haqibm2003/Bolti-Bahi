@@ -20,6 +20,7 @@ export function Passbook() {
             <div className="my-3 grid grid-cols-2 gap-3">
               <Stat big hi="कुल बचत" en="Total savings" value={rupees(book.savings)} />
               <Stat big hi="कर्ज़ बाकी" en="Loan left" value={rupees(book.loan)} />
+              {book.interestDue > 0 && <Stat hi="ब्याज बाकी" en="Interest due" value={rupees(book.interestDue)} />}
             </div>
             <Action hi="सुनाओ" en="Read it aloud" tone="navy" icon={Volume2} className="w-full" onClick={() => speakLines(book.say)} />
           </Card>
@@ -35,7 +36,16 @@ export function Passbook() {
               rows={book.entries.map((e) => [
                 <T key="date" hi={dateHi(e.meeting.date)} en={e.present ? dateEn(e.meeting.date) : 'Absent'} />,
                 e.present ? rupees(e.savings) : 'गैरहाज़िर',
-                rupees(e.repayment),
+                e.interest > 0 ? (
+                  <span key="paid">
+                    {rupees(e.repayment)}
+                    <span className="block text-sm text-muted">
+                      <T hi={`ब्याज ${rupees(e.interest)}`} en={`interest ${rupees(e.interest)}`} />
+                    </span>
+                  </span>
+                ) : (
+                  rupees(e.repayment)
+                ),
                 rupees(e.loanGiven),
               ])}
             />

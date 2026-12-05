@@ -68,8 +68,11 @@ describe('createSeed', () => {
 
   it('ends with ₹2,000 saved by everyone, the three loans and ₹4,200 in the box', () => {
     const state = createSeed()
-    const loans: Record<string, number> = { m01: 4000, m03: 6000, m04: 9800 }
-    for (const id of IDS) expect(memberBalance(state, id)).toEqual({ savings: 2000, loan: loans[id] ?? 0 })
+    // 1% a month on the reducing balance: Meena stopped paying after two weeks, so interest is due.
+    const loans: Record<string, number> = { m01: 4000, m03: 6031, m04: 9899 }
+    for (const id of IDS) {
+      expect(memberBalance(state, id)).toEqual({ savings: 2000, loan: loans[id] ?? 0, interestDue: id === 'm03' ? 28 : 0 })
+    }
     expect(cashInBox(state)).toBe(4200)
     expect(openMeeting(state)).toBeUndefined()
   })

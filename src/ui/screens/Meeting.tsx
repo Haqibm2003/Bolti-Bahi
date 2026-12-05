@@ -60,6 +60,13 @@ function EntryCard({ card }: { card: CardView }) {
             <Stat big hi="बचत" en="Savings" value={rupees(card.savings)} />
           )}
           {card.repayment > 0 && <Stat big hi="किस्त" en="Instalment" value={rupees(card.repayment)} />}
+          {card.repayment > 0 && card.interest > 0 && (
+            <Stat
+              hi="ब्याज + मूलधन"
+              en="Interest + principal"
+              value={`${rupees(card.interest)} + ${rupees(card.repayment - card.interest)}`}
+            />
+          )}
           {card.loanGiven > 0 && <Stat big hi="नया कर्ज़" en="New loan" value={rupees(card.loanGiven)} />}
           {card.loanLeft > 0 && <Stat hi="कर्ज़ बाकी" en="Loan left" value={rupees(card.loanLeft)} />}
         </div>

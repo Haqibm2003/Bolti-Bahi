@@ -7,6 +7,7 @@ import { useId, useLayoutEffect, useRef, useState, type FormEvent, type ReactNod
 import type { GroupDraft, MemberDraft, Problem } from '../../contracts'
 import { dateEn, dateHi, rupees, todayISO } from '../../domain/format'
 import { canRemoveMember, draftOf, emptyDraft, latinOf, MAX_MEMBERS, openingLocked, sameName, splitNames } from '../../domain/group'
+import { interestFor, isValidTerms } from '../../domain/loans'
 import { Action, Card, T, Title } from '../parts'
 import { useApp } from '../store'
 import { voiceBlocked } from '../mic'
@@ -68,6 +69,64 @@ function AmountInput({ id, value, onChange, problem, blankZero = false }: {
   )
 }
 
+/** "१.५" or "1.5" → 1.5; blank → 0. Anything that is not a number is NaN, which the check reports. */
+function rateOf(text: string): number {
+  const plain = text.replace(/[०-९]/g, (d) => String(d.charCodeAt(0) - 0x966)).replace(/[%\s]/g, '')
+  return plain === '' ? 0 : /^\d*\.?\d*$/.test(plain) ? Number(plain) : NaN
+}
+
+/** "₹10,000 के कर्ज़ पर: पहले महीने ब्याज ₹100, हर महीने मूलधन ₹834": the rules made concrete. */
+function termsExample(t: GroupDraft['loanTerms']): { hi: string; en: string } {
+  if (!isValidTerms(t)) return { hi: '', en: '' }
+  const instalment = Math.ceil(10_000 / t.months)
+  if (t.monthlyRate === 0) {
+    return {
+      hi: `कर्ज़ पर ब्याज नहीं। ₹10,000 के कर्ज़ पर हर महीने मूलधन ${rupees(instalment)}।`,
+      en: `No interest on loans. On a ₹10,000 loan, ${rupees(instalment)} principal a month.`,
+    }
+  }
+  const interest = interestFor(10_000, t, 30)
+  return {
+    hi: `₹10,000 के कर्ज़ पर: पहले महीने ब्याज ${rupees(interest)}, हर महीने मूलधन ${rupees(instalment)}। किस्त में पहले ब्याज कटता है, बाकी कर्ज़ में।`,
+    en: `On a ₹10,000 loan: ${rupees(interest)} interest the first month, ${rupees(instalment)} principal a month. Each instalment pays interest first, the rest goes to the loan.`,
+  }
+}
+
+/** Big radio tiles: one choice, all options visible. */
+function Choice<V extends string>({ legend, name, value, options, onChange }: {
+  legend: { hi: string; en: string }
+  name: string
+  value: V
+  options: readonly { value: V; hi: string; en: string; note?: { hi: string; en: string } }[]
+  onChange: (value: V) => void
+}) {
+  return (
+    <fieldset>
+      <legend className="mb-1 leading-tight font-semibold">
+        <T {...legend} />
+      </legend>
+      <div className={`grid gap-2 ${options.length === 3 ? 'grid-cols-3' : 'grid-cols-2'}`}>
+        {options.map((o) => (
+          <label
+            key={o.value}
+            className={`flex min-h-14 cursor-pointer flex-col justify-center rounded-xl border-2 px-2 py-1.5 leading-tight has-focus-visible:ring-2 has-focus-visible:ring-navy ${
+              o.value === value ? 'border-navy bg-navy text-white' : 'border-line bg-card'
+            }`}
+          >
+            <input type="radio" name={name} value={o.value} checked={o.value === value} onChange={() => onChange(o.value)} className="sr-only" />
+            <T hi={o.hi} en={o.en} className="font-semibold" />
+            {o.note && (
+              <span className={`mt-0.5 block text-sm ${o.value === value ? 'text-white/80' : 'text-muted'}`}>
+                <T {...o.note} />
+              </span>
+            )}
+          </label>
+        ))}
+      </div>
+    </fieldset>
+  )
+}
+
 export function Group() {
   const app = useApp()
   const { ledger, groupForm, saveGroup, setView, speakLines, dictate, micTap, voice } = app
@@ -78,6 +137,7 @@ export function Group() {
     const d: GroupDraft = isNew ? emptyDraft(todayISO()) : draftOf(ledger)
     return { ...d, members: d.members.map(keyed) }
   })
+  const [rateText, setRateText] = useState(() => String(form.loanTerms.monthlyRate))
   const [problems, setProblems] = useState<Problem[]>([])
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set())
   const [hearing, setHearing] = useState<string | null>(null)
@@ -272,6 +332,84 @@ export function Group() {
             />
             <FieldError id={`${fieldId('usualSavings')}-error`} problem={problem('usualSavings')} />
           </div>
+        </fieldset>
+      </Card>
+
+      <Card className="space-y-4">
+        <fieldset className="space-y-4">
+          <legend className="mb-1 text-lg leading-tight font-bold text-navy">
+            <T hi="बैठक और कर्ज़ के नियम" en="Meeting and loan rules" />
+          </legend>
+          <Choice
+            legend={{ hi: 'बैठक कब होती है', en: 'How often the group meets' }}
+            name={`${uid}-schedule`}
+            value={form.schedule}
+            options={[
+              { value: 'weekly', hi: 'हर हफ़्ते', en: 'Weekly' },
+              { value: 'fortnightly', hi: 'हर 15 दिन', en: 'Fortnightly' },
+              { value: 'monthly', hi: 'हर महीने', en: 'Monthly' },
+            ]}
+            onChange={(schedule) => set({ schedule }, 'schedule')}
+          />
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <Label htmlFor={fieldId('monthlyRate')} hi="ब्याज (% हर महीने)" en="Interest (% a month)" />
+              <input
+                id={fieldId('monthlyRate')}
+                inputMode="decimal"
+                autoComplete="off"
+                maxLength={5}
+                value={rateText}
+                onChange={(e) => {
+                  setRateText(e.target.value)
+                  set({ loanTerms: { ...form.loanTerms, monthlyRate: rateOf(e.target.value) } }, 'monthlyRate')
+                }}
+                aria-invalid={problem('monthlyRate') ? true : undefined}
+                aria-describedby={problem('monthlyRate') ? `${fieldId('monthlyRate')}-error` : `${fieldId('monthlyRate')}-hint`}
+                className={`${INPUT} tabular-nums`}
+              />
+            </div>
+            <div>
+              <Label htmlFor={fieldId('loanMonths')} hi="कर्ज़ कितने महीने में" en="Repaid over (months)" />
+              <AmountInput
+                id={fieldId('loanMonths')}
+                value={form.loanTerms.months}
+                onChange={(months) => set({ loanTerms: { ...form.loanTerms, months } }, 'loanMonths')}
+                problem={problem('loanMonths')}
+              />
+            </div>
+          </div>
+          <FieldError id={`${fieldId('monthlyRate')}-error`} problem={problem('monthlyRate')} />
+          <FieldError id={`${fieldId('loanMonths')}-error`} problem={problem('loanMonths')} />
+          {form.loanTerms.monthlyRate > 0 && (
+            <Choice
+              legend={{ hi: 'ब्याज किस पर', en: 'Interest is charged on' }}
+              name={`${uid}-method`}
+              value={form.loanTerms.method}
+              options={[
+                {
+                  value: 'reducing',
+                  hi: 'घटते कर्ज़ पर',
+                  en: 'Reducing balance',
+                  note: { hi: 'जितना बाकी, उतने पर', en: 'only what is still owed' },
+                },
+                { value: 'flat', hi: 'फ्लैट', en: 'Flat', note: { hi: 'पूरे दिए कर्ज़ पर', en: 'the full amount lent' } },
+              ]}
+              onChange={(method) => set({ loanTerms: { ...form.loanTerms, method } }, 'method')}
+            />
+          )}
+          <p id={`${fieldId('monthlyRate')}-hint`} className="leading-snug text-muted">
+            <T {...termsExample(form.loanTerms)} />
+          </p>
+          {!isNew && ledger.meetings.length > 0 && (
+            <p className="flex items-start gap-2 leading-snug">
+              <Lock aria-hidden className="mt-0.5 size-5 shrink-0 text-muted" />
+              <T
+                hi="नए नियम अगली बैठक से लागू होंगे; पिछली बैठकों का हिसाब नहीं बदलेगा।"
+                en="New rules apply from the next meeting; past meetings keep theirs."
+              />
+            </p>
+          )}
         </fieldset>
       </Card>
 

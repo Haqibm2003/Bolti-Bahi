@@ -82,7 +82,7 @@ describe('a new group', () => {
     expect(new Set(group.members.map((m) => m.id)).size).toBe(2)
     // Only balances carried over from paper are stored.
     expect(Object.keys(group.opening.balances)).toEqual([group.members[0].id])
-    expect(memberBalance(result.state, group.members[0].id)).toEqual({ savings: 1200, loan: 3000 })
+    expect(memberBalance(result.state, group.members[0].id)).toEqual({ savings: 1200, loan: 3000, interestDue: 0 })
     expect(isSampleGroup(result.state)).toBe(false)
     roundTrips(result.state)
   })
@@ -110,7 +110,7 @@ describe('changing members', () => {
     const seed = createSeed()
     const next = addMember(seed, makeMember('m-new', 'कविता देवी'))
     expect(next.group.members).toHaveLength(seed.group.members.length + 1)
-    expect(memberBalance(next, 'm-new')).toEqual({ savings: 0, loan: 0 })
+    expect(memberBalance(next, 'm-new')).toEqual({ savings: 0, loan: 0, interestDue: 0 })
     roundTrips(next)
   })
 
@@ -157,7 +157,7 @@ describe('editing a group as a draft', () => {
     expect(result.state.group.opening).toEqual(seed.group.opening)
     expect(result.state.group.members[0]).toMatchObject({ id: 'm01', name: 'सविता कुमारी' })
     const added = result.state.group.members.at(-1)!
-    expect(memberBalance(result.state, added.id)).toEqual({ savings: 0, loan: 0 })
+    expect(memberBalance(result.state, added.id)).toEqual({ savings: 0, loan: 0, interestDue: 0 })
     expect(result.state.meetings).toBe(seed.meetings)
     roundTrips(result.state)
   })
@@ -180,7 +180,7 @@ describe('editing a group as a draft', () => {
     const result = applyDraft(made.state, d, newId)
     if (!result.ok) throw new Error(JSON.stringify(result.problems))
     expect(result.state.group.opening.cash).toBe(3000)
-    expect(memberBalance(result.state, d.members[1].id!)).toEqual({ savings: 400, loan: 0 })
+    expect(memberBalance(result.state, d.members[1].id!)).toEqual({ savings: 400, loan: 0, interestDue: 0 })
     roundTrips(result.state)
   })
 })
@@ -213,5 +213,36 @@ describe('several groups on one phone', () => {
       lastMeeting: seed.meetings.at(-1)!.date,
       meetingOpen: false,
     })
+  })
+})
+
+describe('meeting and loan rules', () => {
+  it('starts a new group at 1% a month on the reducing balance, meeting weekly', () => {
+    expect(emptyDraft('2026-12-04')).toMatchObject({ schedule: 'weekly', loanTerms: { monthlyRate: 1, method: 'reducing', months: 12 } })
+    const made = createGroup(draft({ schedule: 'monthly', loanTerms: { monthlyRate: 2, method: 'flat', months: 10 } }), newId)
+    if (!made.ok) throw new Error('should be valid')
+    expect(made.state.group).toMatchObject({ schedule: 'monthly', loanTerms: { monthlyRate: 2, method: 'flat', months: 10 } })
+  })
+
+  it('names the rate or term that is wrong', () => {
+    const rules = (monthlyRate: number, months: number) =>
+      checkDraft(draft({ loanTerms: { monthlyRate, method: 'reducing', months } })).map((p) => p.field)
+    expect(rules(1.5, 12)).toEqual([])
+    expect(rules(0, 12)).toEqual([])
+    expect(rules(NaN, 12)).toEqual(['monthlyRate'])
+    expect(rules(7, 12)).toEqual(['monthlyRate'])
+    expect(rules(1, 0)).toEqual(['loanMonths'])
+    expect(checkDraft(draft({ loanTerms: { monthlyRate: 9, method: 'reducing', months: 12 } }))[0].en).toBe(
+      'Enter interest from 0 to 5% a month, such as 1 or 1.5.',
+    )
+  })
+
+  it('changes the rules for later meetings only', () => {
+    const seed = createSeed()
+    const edited = applyDraft(seed, { ...draftOf(seed), schedule: 'fortnightly', loanTerms: { monthlyRate: 2, method: 'reducing', months: 12 } }, newId)
+    if (!edited.ok) throw new Error('should be valid')
+    expect(edited.state.group).toMatchObject({ schedule: 'fortnightly', loanTerms: { monthlyRate: 2 } })
+    expect(edited.state.meetings.map((m) => m.loanTerms.monthlyRate)).toEqual([1, 1, 1, 1])
+    expect(memberBalance(edited.state, 'm03')).toEqual(memberBalance(seed, 'm03'))
   })
 })

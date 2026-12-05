@@ -20,11 +20,36 @@ Hackathon constraints (must hold): runs with `docker compose up` on port 3000; n
 
 ## 3. Domain
 
-Amounts are whole rupees, never negative, max ₹10,00,000. No interest in the prototype: a member's loan = opening loan + loans given − repayments. Cash lives in the group's box: expected cash = opening cash + savings + repayments − loans given. A meeting's closing cash is the counted cash (or expected, if never counted); it becomes the next meeting's opening cash. One entry per member per meeting. All in `ledger.ts` already.
+Amounts are whole rupees, never negative, max ₹10,00,000. Cash lives in the group's box: expected cash = opening cash + savings + repayments − loans given. A meeting's closing cash is the counted cash (or expected, if never counted); it becomes the next meeting's opening cash. One entry per member per meeting. All in `ledger.ts` already.
+
+### Loan interest (`src/domain/loans.ts`)
+
+The group sets `loanTerms`: a monthly rate in percent (0–5, at most two decimals; 0 = none), a method, and a term in months (1–60). Each meeting copies the group's terms when it starts, so changing them later applies from the next meeting and never rewrites the past. Per member, meeting by meeting (`loanAccount`):
+
+- Interest accrues for the days since the previous meeting (or the opening date), a month = 30 days, charged in whole rupees at the meeting: `round(basis × rate × days / 3000)`. Basis: **reducing** = principal still owed; **flat** = the amount lent in the current loan (opening loan + loans given since the balance was last zero).
+- Principal falls due at `lent ÷ months` a month, accrued the same way (`principalDemand`); unpaid demand carries as `principalDue` (overdue), never above the principal.
+- A loan given at the meeting is added before the instalment. `payable` = principal + interest due; an instalment above it is refused. The instalment pays interest due first, then principal. Unpaid interest carries forward without interest on it.
+- `memberBalance` = { savings, loan: principal, interestDue }. `groupTotals` adds `interestDue` and `interestEarned` (interest paid since the move to the app). Identity: opening cash + opening loans + savings + interest earned = cash + loans.
+- Books saved before loan terms existed read as no interest and weekly meetings.
+
+### Monthly grading (`src/domain/grading.ts`)
+
+The state's "SHG Grading Format: Monthly Grading" (DAY-NRLM, as in the Tripura SRLM guiding note), from closed meetings in a calendar month. Marks = percentage (rounded down, capped at 100) × max ÷ 100, to one decimal.
+
+| # | Indicator | Max | Percentage |
+|---|---|---|---|
+| 1 | Regularity of meetings | 10 | held ÷ due (`schedule`: weekly 4, fortnightly 2, monthly 1) |
+| 2 | Attendance | 10 | present ÷ (members × held) |
+| 3 | Savings | 10 | Σ min(savings, usual) ÷ (usual × members × held) |
+| 4 | Books updated | 10 | 100 if at least one meeting closed and none left open in the month |
+| 5 | Principal repayment by members | 30 | principal paid (capped at what was due, per member) ÷ (overdue at month start + due at the month's meetings); 100 when nothing was due |
+| 6 | Interest repayment by members | 30 | the same for interest |
+
+Indicators 7 (repayment to the federation) and 8 (bank loan repayment) are not kept in the app, so they are left out and 5 and 6 carry 30 marks each, the weights the state sheet gives when 7 and 8 do not apply. Grade on the total, rounded down: 90–100 A+ (उत्कृष्ट), 80–89 A (अच्छा), 70–79 B+ (संतोषजनक), 60–69 B (ध्यान देना है), below 60 C (तुरंत ध्यान देना है). The Books tab opens on the newest month with a closed meeting.
 
 ### Seed data (`src/domain/seed.ts`, exact)
 
-Group `लक्ष्मी स्वयं सहायता समूह` / `Lakshmi Swayam Sahayata Samooh`, village `मधुबनी` / `Madhubani`, usual savings ₹100, id `g-lakshmi`.
+Group `लक्ष्मी स्वयं सहायता समूह` / `Lakshmi Swayam Sahayata Samooh`, village `मधुबनी` / `Madhubani`, usual savings ₹100, id `g-lakshmi`, weekly meetings, loans at 1% a month on the reducing balance over 12 months.
 
 | id | name | nameLatin | aliases |
 |---|---|---|---|
@@ -52,7 +77,7 @@ Four closed weekly meetings, all 12 present, each member saves ₹100, counted c
 | 3 | 2026-11-15 | Kamla repays 500 | 6,500 |
 | 4 | 2026-11-22 | Kamla repays 500; Savita gets a new loan of 4,000 | 4,200 |
 
-Result today: every member has saved ₹2,000; loans Savita ₹4,000, Meena ₹6,000, Kamla ₹9,800; cash in box ₹4,200. Seed entries use `source: 'seed'` and deterministic ids/timestamps.
+Result today: every member has saved ₹2,000; loans Savita ₹4,000, Meena ₹6,031 (₹28 interest due: she stopped paying after two weeks), Kamla ₹9,899; interest earned ₹130; cash in box ₹4,200. November grades A+ (94.6/100). Seed entries use `source: 'seed'` and deterministic ids/timestamps.
 
 ## 4. Language understanding (`src/nlu/`)
 
@@ -176,7 +201,7 @@ Every committed ledger change in an open meeting first pushes `{ memberId, ledge
 | start | बैठक शुरू। पेटी में {cash} रुपये हैं। पहला नाम बोलिए। | Meeting started. The box has {₹cash}. Say the first name. |
 | alreadyOpen | बैठक पहले से चल रही है। नाम बोलिए। | A meeting is already open. Say a name. |
 | noMeeting | पहले बैठक शुरू कीजिए। बोलिए: बैठक शुरू करो। | Start the meeting first. Say: baithak shuru karo. |
-| readback | {name}। बचत {s} रुपये, किस्त {r} रुपये, कर्ज़ बाकी {left}। सही है? | {nameEn}. Savings {₹s}, instalment {₹r}, loan left {₹left}. Is that right? |
+| readback | {name}। बचत {s} रुपये, किस्त {r} रुपये, कर्ज़ बाकी {left}। सही है? (with interest: किस्त {r} रुपये, जिसमें ब्याज {i}) | {nameEn}. Savings {₹s}, instalment {₹r}, loan left {₹left}. Is that right? (instalment {₹r}, of which interest {₹i}) |
 | saved | दर्ज हो गया। | Saved. |
 | askSavings / askRepayment / askLoan | कितनी बचत? / कितनी किस्त? / कितना कर्ज़? | How much savings? / How much instalment? / How much loan? |
 | askMemberFor | {name}। कितनी बचत? | {nameEn}. How much savings? |
@@ -193,7 +218,7 @@ Every committed ledger change in an open meeting first pushes `{ memberId, ledge
 | absentConfirm | {name} गैरहाज़िर। सही है? | {nameEn} absent. Is that right? |
 | alreadyRecorded | {name} की एंट्री पहले से है। | {nameEn} already has an entry. |
 | editOrAdd | {name} की एंट्री पहले से है। बदलें या जोड़ें? | {nameEn} already has an entry. Replace or add? |
-| balance | {name}। कुल बचत {s} रुपये। कर्ज़ बाकी {l} रुपये। | {nameEn}. Total savings {₹s}. Loan left {₹l}. |
+| balance | {name}। कुल बचत {s} रुपये। कर्ज़ बाकी {l} रुपये। (interest due: …कर्ज़ बाकी {l} रुपये, ब्याज बाकी {i} रुपये।) | {nameEn}. Total savings {₹s}. Loan left {₹l}. (…, interest due {₹i}.) |
 | balanceNoLoan | {name}। कुल बचत {s} रुपये। कोई कर्ज़ बाकी नहीं। | {nameEn}. Total savings {₹s}. No loan left. |
 | undoConfirm | {name} की आख़िरी एंट्री हटाएँ? | Remove {nameEn}'s last entry? |
 | undone | हटा दिया। | Removed. |
@@ -239,7 +264,7 @@ Readback parts: include savings when > 0 or when repayment is 0; include repayme
   - undo → undoConfirm for the newest stack item, or `nothingToUndo`.
   - closeMeeting → if unrecorded members: confirm markMissingAbsent with `closeMissing`; else go to closing awaitCash with `closeTotals`.
   - repeat → re-say `lastSay`; help → `help`; startMeeting → `alreadyOpen`; yes/no/amount/field alone → `notUnderstood` (failure).
-- **Validation before a confirm**: savings > 10 × usualSavings → first confirm `unusual`, then the normal readback. repayment > member's current loan → `overRepay` (or `noLoan` + askAmount repayment when loan is 0), mode askAmount repayment. Loan amount > 10 × usualSavings × members is still allowed (loans are big) but always `loanConfirm`.
+- **Validation before a confirm**: savings > 10 × usualSavings → first confirm `unusual`, then the normal readback. repayment > what she owes today (principal + interest due, `payable`) → `overRepay` ("कर्ज़ और ब्याज मिलाकर केवल {n} रुपये बाकी हैं। कितनी किस्त?") (or `noLoan` + askAmount repayment when loan is 0), mode askAmount repayment. Loan amount > 10 × usualSavings × members is still allowed (loans are big) but always `loanConfirm`.
 - **confirm**: yes / tap yes → commit (push undo), `saved`, earcon `saved`, card saved, mode ready. no / tap no → for entry: whichField; for loan/absent/markMissingAbsent/undo/unusual: `cancelled`, ready. An entry intent with amounts while confirming an entry → treat as correction: merge fields, re-read back. Anything else → `yesNo` (failure).
 - **whichField**: field name → askMember (draft without member); field savings/repayment → askAmount that slot; an entry intent with amounts → merge and read back; else failure.
 - **askAmount**: amount → set slot → next missing step or readback. An entry intent with that slot's amount also works. Else failure.
@@ -274,8 +299,9 @@ Screens (bottom nav: होम, बैठक, बही, सेटिंग):
 - **Meeting**: meeting number and date; running totals (बचत, किस्त, कर्ज़, पेटी); 12 member circles (grey not recorded, green recorded, red-outlined absent, gold pulse pending); entry card (name, savings, repayment, loan given, loan left, status); captions (last app line big in Hindi, English below when enabled) and a scrolling transcript; bottom bar: 96 px mic, हाँ / नहीं buttons while confirming, keypad toggle, type box ("लिखकर बोलें") that calls `submitText`. Closing state shows a close panel: savings collected, repayments, loans given, expected cash, counted cash, match or difference.
 - **Keypad**: number pad with large keys (1–9, 0, 00, ⌫, OK) and a member picker grid; also a full entry form (member, savings, repayment, loan, absent) used when `forceKeypad` is on or voice is unavailable → `submitForm`.
 - **Passbook**: member name, total savings, loan left, last 6 entries (date, savings, instalment, loan); "सुनाओ" button reads a summary aloud via `speakLines`.
-- **Books**: tabs कार्यवाही (minutes per meeting), बचत खाता, कर्ज़ खाता, रोकड़ बही, बैंक सारांश; share (Web Share API, fallback copy) and print (print stylesheet).
-- **Group** (`screens/Group.tsx`): set up a new group or edit the open one. Group name and village (each with a dictation mic), usual savings; from the paper books: start date and cash in the box (locked with an explanation after the first meeting); members: name (mic), Latin spelling shown under it, "और जानकारी" for other names and opening savings / loan left; remove only members without records (others show a lock); "सदस्य जोड़ें" and "बोलकर नाम जोड़ें" (several names in one go: "सुनीता, कविता और गीता"). Amounts take Devanagari or Latin digits. On save: problems in both languages in a focused summary at the top, each linked to its field, plus inline under the field; success is spoken.
+- **Books**: tabs कार्यवाही (minutes per meeting, each instalment with its interest), बचत खाता, कर्ज़ खाता (terms, principal repaid, interest paid, left, interest due), रोकड़ बही, बैंक सारांश (with interest earned), ग्रेडिंग (monthly grading sheet with a month picker, grade badge, indicator table and notes); share (Web Share API, fallback copy) and print (print stylesheet).
+- Interest on screen: Home tiles add ब्याज की कमाई and ब्याज बाकी when there is any, and each member row shows interest due; the meeting card shows "ब्याज + मूलधन" for an instalment; the passbook shows interest due and the interest in each instalment.
+- **Group** (`screens/Group.tsx`): set up a new group or edit the open one. Group name and village (each with a dictation mic), usual savings; meeting and loan rules (how often the group meets: weekly / fortnightly / monthly; interest % a month, Devanagari digits allowed; repaid over N months; reducing or flat, shown when the rate is above 0; a worked example on ₹10,000; for a group with meetings, a note that new rules apply from the next meeting); from the paper books: start date and cash in the box (locked with an explanation after the first meeting); members: name (mic), Latin spelling shown under it, "और जानकारी" for other names and opening savings / loan left; remove only members without records (others show a lock); "सदस्य जोड़ें" and "बोलकर नाम जोड़ें" (several names in one go: "सुनीता, कविता और गीता"). Amounts take Devanagari or Latin digits. On save: problems in both languages in a focused summary at the top, each linked to its field, plus inline under the field; success is spoken.
 - **Groups** (`screens/Groups.tsx`, from the group name in the header): every group on this phone with members, last meeting or "meeting in progress"; tap to open; "नया समूह जोड़ें". Each group's books are stored apart (`bolti-bahi.ledger.v1` for the open one, `bolti-bahi.shelf.v1` for the rest); a switch writes both copies before dropping one. The untouched sample makes way for the first real group; a sample that was used stays on the list.
 - Home shows a "नमूना समूह" card with "अपना समूह बनाएँ" while the sample group is open.
 - **Settings**: group and members (edit, add another group, all groups), English captions, hands-free, speech rate, keypad mode, run demo meeting, export / import JSON, reset demo data (confirm), voice command list (Hindi + English), about.
@@ -285,4 +311,4 @@ Screens (bottom nav: होम, बैठक, बही, सेटिंग):
 
 ## 8. Done when
 
-On Android Chrome, by voice alone (and on desktop by typing), a user can: start a meeting; record Savita "बचत सौ किस्त पाँच सौ" and hear "…कर्ज़ बाकी 3,500। सही है?"; say "नहीं", fix one amount; give Rekha a ₹5,000 loan with group approval; mark Geeta absent; ask Savita's balance (₹2,100 saved, ₹3,500 left); close the meeting, mark the rest absent, count the cash and see "हिसाब मिल गया"; then read the new minutes and bank summary in Books. `npm run build` and `npx vitest run` pass; `docker compose up` serves the app on port 3000 with no keys.
+On Android Chrome, by voice alone (and on desktop by typing), a user can: start a meeting; record Savita "बचत सौ किस्त पाँच सौ" and hear the instalment split into interest and principal ("…किस्त 500 रुपये, जिसमें ब्याज 9, कर्ज़ बाकी 3,509। सही है?" a week after the seed's last meeting); say "नहीं", fix one amount; give Rekha a ₹5,000 loan with group approval; mark Geeta absent; ask Savita's balance; close the meeting, mark the rest absent, count the cash and see "हिसाब मिल गया"; then read the new minutes, bank summary and the month's grading sheet in Books. `npm run build` and `npx vitest run` pass; `docker compose up` serves the app on port 3000 with no keys.

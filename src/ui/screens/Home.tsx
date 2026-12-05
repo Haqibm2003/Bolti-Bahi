@@ -73,6 +73,12 @@ export function Home() {
         <Stat big hi="कुल बचत" en="Total savings" value={rupees(totals.savings)} />
         <Stat hi="कर्ज़ बाकी" en="Loans outstanding" value={rupees(totals.loans)} />
         <Stat hi="सदस्य" en="Members" value={String(totals.members)} />
+        {(totals.interestEarned > 0 || totals.interestDue > 0) && (
+          <>
+            <Stat hi="ब्याज की कमाई" en="Interest earned" value={rupees(totals.interestEarned)} />
+            <Stat hi="ब्याज बाकी" en="Interest due" value={rupees(totals.interestDue)} />
+          </>
+        )}
       </Card>
       <StartActions />
       <LastMeeting />
@@ -83,7 +89,7 @@ export function Home() {
         </div>
         <ul>
           {ledger.group.members.map((m) => {
-            const { savings, loan } = memberBalance(ledger, m.id)
+            const { savings, loan, interestDue } = memberBalance(ledger, m.id)
             return (
               <li key={m.id} className="border-t border-line first:border-0">
                 <button
@@ -95,6 +101,7 @@ export function Home() {
                   <span className="text-right text-base leading-tight tabular-nums">
                     <T hi={`बचत ${rupees(savings)}`} en="" />
                     <span className={`block ${loan > 0 ? 'text-gold' : 'text-muted'}`}>कर्ज़ {rupees(loan)}</span>
+                    {interestDue > 0 && <span className="block text-sm text-bad">ब्याज {rupees(interestDue)} बाकी</span>}
                   </span>
                   <ChevronRight aria-hidden className="size-5 text-muted" />
                 </button>

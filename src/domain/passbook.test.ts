@@ -47,10 +47,13 @@ describe('passbook', () => {
 
   it('matches the balance the dialogue speaks after Savita repays', () => {
     const book = passbook(fifth, 'm01')
-    expect([book?.savings, book?.loan]).toEqual([2100, 3500])
+    expect([book?.savings, book?.loan]).toEqual([2100, 3509])
     expect(book?.say).toEqual([
-      { hi: 'सविता देवी। कुल बचत 2,100 रुपये। कर्ज़ बाकी 3,500 रुपये।', en: 'Savita Devi. Total savings ₹2,100. Loan left ₹3,500.' },
-      { hi: 'आख़िरी एंट्री, 29 नवंबर 2026: बचत 100 रुपये, किस्त 500 रुपये।', en: 'Last entry, 29 Nov 2026: savings ₹100, instalment ₹500.' },
+      { hi: 'सविता देवी। कुल बचत 2,100 रुपये। कर्ज़ बाकी 3,509 रुपये।', en: 'Savita Devi. Total savings ₹2,100. Loan left ₹3,509.' },
+      {
+        hi: 'आख़िरी एंट्री, 29 नवंबर 2026: बचत 100 रुपये, किस्त 500 रुपये, जिसमें ब्याज 9 रुपये।',
+        en: 'Last entry, 29 Nov 2026: savings ₹100, instalment ₹500, of which interest ₹9.',
+      },
     ])
   })
 
@@ -73,7 +76,9 @@ describe('passbook', () => {
     expect(passbook(seed, 'm03', 2)?.entries.map((e) => e.meeting.number)).toEqual([4, 3])
     const none = passbook(seed, 'm03', 0)
     expect(none?.entries).toEqual([])
-    expect(none?.loan).toBe(6000)
+    expect(none?.loan).toBe(6031)
+    expect(none?.interestDue).toBe(28)
+    expect(none?.say[0].hi).toBe('मीना देवी। कुल बचत 2,000 रुपये। कर्ज़ बाकी 6,031 रुपये, ब्याज बाकी 28 रुपये।')
     expect(none?.say).toHaveLength(2)
   })
 

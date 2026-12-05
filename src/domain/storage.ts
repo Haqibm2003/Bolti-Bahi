@@ -4,9 +4,23 @@
  * missing, blocked, full or corrupt degrades to the seed or the defaults and
  * never throws. Stored and imported ledgers pass the same strict validator.
  */
-import type { Entry, EntrySource, Group, LedgerState, Meeting, Member, MemberId, OpeningBalance, Settings } from '../contracts'
+import type {
+  Entry,
+  EntrySource,
+  Group,
+  InterestMethod,
+  LedgerState,
+  LoanTerms,
+  Meeting,
+  MeetingSchedule,
+  Member,
+  MemberId,
+  OpeningBalance,
+  Settings,
+} from '../contracts'
 import { num } from './format'
 import { closingCash, expectedCash, isValidAmount, MAX_AMOUNT } from './ledger'
+import { isValidTerms, loanAccount, MAX_LOAN_MONTHS, MAX_MONTHLY_RATE, NO_INTEREST } from './loans'
 import { createSeed } from './seed'
 
 /** The part of the Web Storage API used here: `window.localStorage` fits, and so does a test fake. */
@@ -175,6 +189,24 @@ function parseLedgerJson(json: string): unknown {
 type Fields = Record<string, unknown>
 
 const STATUSES: Record<Meeting['status'], true> = { open: true, closed: true }
+const SCHEDULES: Record<MeetingSchedule, true> = { weekly: true, fortnightly: true, monthly: true }
+const METHODS: Record<InterestMethod, true> = { reducing: true, flat: true }
+
+/** Books saved before loan terms existed charged no interest, and keep charging none. */
+function decodeTerms(value: unknown, path: string): LoanTerms {
+  if (value === undefined) return { ...NO_INTEREST }
+  const t = fields(value, path)
+  const terms: LoanTerms = {
+    monthlyRate: typeof t.monthlyRate === 'number' ? t.monthlyRate : NaN,
+    method: oneOf(t.method, `${path}.method`, METHODS),
+    months: typeof t.months === 'number' ? t.months : NaN,
+  }
+  if (!isValidTerms({ ...terms, months: 1 })) {
+    fail(`${path}.monthlyRate`, `must be a percentage from 0 to ${MAX_MONTHLY_RATE} (found ${shown(t.monthlyRate)})`)
+  }
+  if (!isValidTerms(terms)) fail(`${path}.months`, `must be whole months from 1 to ${MAX_LOAN_MONTHS} (found ${shown(t.months)})`)
+  return terms
+}
 const SOURCES: Record<EntrySource, true> = { voice: true, text: true, keypad: true, demo: true, seed: true }
 
 function decodeLedger(value: unknown): LedgerState {
@@ -196,6 +228,8 @@ function decodeGroup(g: Fields): Group {
     village: text(g.village, 'group.village'),
     villageLatin: text(g.villageLatin, 'group.villageLatin'),
     usualSavings: amount(g.usualSavings, 'group.usualSavings'),
+    schedule: g.schedule === undefined ? 'weekly' : oneOf(g.schedule, 'group.schedule', SCHEDULES),
+    loanTerms: decodeTerms(g.loanTerms, 'group.loanTerms'),
     members,
     opening: decodeOpening(fields(g.opening, 'group.opening'), new Set(members.map((m) => m.id))),
   }
@@ -260,19 +294,17 @@ function checkUnfinished({ countedCash, closedAt, mismatchAccepted }: Meeting, p
   if (mismatchAccepted) fail(`${path}.mismatchAccepted`, 'must be false while the meeting is open')
 }
 
-/** Nobody can pay back more than she owes, counting a loan given in the same meeting. */
-function checkRepayments(meetings: readonly Meeting[], group: Group): void {
-  const owed = new Map(group.members.map((m) => [m.id, group.opening.balances[m.id]?.loan ?? 0]))
-  meetings.forEach((meeting, i) =>
-    meeting.entries.forEach((e, j) => {
-      const limit = (owed.get(e.memberId) ?? 0) + e.loanGiven
-      if (e.repayment > limit) {
-        const problem = `must be at most ${num(limit)}, the loan "${e.memberId}" owes (found ${num(e.repayment)})`
-        fail(`meetings[${i}].entries[${j}].repayment`, problem)
-      }
-      owed.set(e.memberId, limit - e.repayment)
-    }),
-  )
+/** Nobody can pay back more than she owes (loan and interest), counting a loan given in the same meeting. */
+function checkRepayments(meetings: Meeting[], group: Group): void {
+  const state: LedgerState = { version: 1, group, meetings }
+  for (const member of group.members) {
+    loanAccount(state, member.id).steps.forEach((step, i) => {
+      if (step.repayment <= step.payable) return
+      const j = meetings[i].entries.findIndex((e) => e.memberId === member.id)
+      const problem = `must be at most ${num(step.payable)}, the loan and interest "${member.id}" owes (found ${num(step.repayment)})`
+      fail(`meetings[${i}].entries[${j}].repayment`, problem)
+    })
+  }
 }
 
 function decodeMeeting(m: Fields, path: string, number: number, memberIds: ReadonlySet<MemberId>): Meeting {
@@ -283,6 +315,7 @@ function decodeMeeting(m: Fields, path: string, number: number, memberIds: Reado
   const date = calendarDate(m.date, `${path}.date`)
   const status = oneOf(m.status, `${path}.status`, STATUSES)
   const openingCash = amount(m.openingCash, `${path}.openingCash`)
+  const loanTerms = decodeTerms(m.loanTerms, `${path}.loanTerms`)
   const entries = list(m.entries, `${path}.entries`).map((e, i) => decodeEntry(e, `${path}.entries[${i}]`, memberIds))
   const repeat = firstRepeat(entries.map((e) => e.memberId))
   if (repeat !== -1) {
@@ -291,7 +324,7 @@ function decodeMeeting(m: Fields, path: string, number: number, memberIds: Reado
   const countedCash = m.countedCash === null ? null : amount(m.countedCash, `${path}.countedCash`)
   const closedAt = m.closedAt === null ? null : timestamp(m.closedAt, `${path}.closedAt`)
   const mismatchAccepted = bool(m.mismatchAccepted, `${path}.mismatchAccepted`)
-  return { id, number, date, status, openingCash, entries, countedCash, closedAt, mismatchAccepted }
+  return { id, number, date, status, openingCash, loanTerms, entries, countedCash, closedAt, mismatchAccepted }
 }
 
 function decodeEntry(value: unknown, path: string, memberIds: ReadonlySet<MemberId>): Entry {

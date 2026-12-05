@@ -1,9 +1,10 @@
 /**
  * Pure ledger arithmetic. No I/O, no clocks: callers pass ids and timestamps.
- * Model: no interest in the prototype, cash lives in the group's box,
- * and a member's loan = opening loan + loans given − repayments.
+ * Model: cash lives in the group's box; every rupee paid in goes into it. A member's loan is
+ * worked out in `loans.ts`: an instalment pays interest first, then principal.
  */
 import type { Entry, LedgerState, Meeting, MeetingTotals, MemberBalance, MemberId } from '../contracts'
+import { loanAccount } from './loans'
 
 export class LedgerError extends Error {}
 
@@ -59,27 +60,35 @@ export function cashInBox(state: LedgerState): number {
 }
 
 export function memberBalance(state: LedgerState, memberId: MemberId): MemberBalance {
-  const start = state.group.opening.balances[memberId] ?? { savings: 0, loan: 0 }
-  let savings = start.savings
-  let loan = start.loan
-  for (const m of state.meetings) {
-    const e = entryFor(m, memberId)
-    if (!e) continue
-    savings += e.savings
-    loan += e.loanGiven - e.repayment
-  }
-  return { savings, loan }
+  let savings = state.group.opening.balances[memberId]?.savings ?? 0
+  for (const m of state.meetings) savings += entryFor(m, memberId)?.savings ?? 0
+  const loan = loanAccount(state, memberId)
+  return { savings, loan: loan.principal, interestDue: loan.interestDue }
 }
 
-export function groupTotals(state: LedgerState): { savings: number; loans: number; cash: number; members: number } {
-  let savings = 0
-  let loans = 0
+export interface GroupTotals {
+  savings: number
+  /** Principal out with members. */
+  loans: number
+  /** Interest charged and not yet paid. */
+  interestDue: number
+  /** Interest members have paid since the group moved to the app: the group's earnings. */
+  interestEarned: number
+  cash: number
+  members: number
+}
+
+export function groupTotals(state: LedgerState): GroupTotals {
+  const t: GroupTotals = { savings: 0, loans: 0, interestDue: 0, interestEarned: 0, cash: cashInBox(state), members: 0 }
   for (const m of state.group.members) {
-    const b = memberBalance(state, m.id)
-    savings += b.savings
-    loans += b.loan
+    const loan = loanAccount(state, m.id)
+    t.savings += memberBalance(state, m.id).savings
+    t.loans += loan.principal
+    t.interestDue += loan.interestDue
+    t.interestEarned += loan.interestPaid
+    t.members += 1
   }
-  return { savings, loans, cash: cashInBox(state), members: state.group.members.length }
+  return t
 }
 
 export function entryFor(meeting: Meeting, memberId: MemberId): Entry | undefined {
@@ -111,6 +120,7 @@ export function startMeeting(state: LedgerState, date: string, id: string): Ledg
     date,
     status: 'open',
     openingCash: nextOpeningCash(state),
+    loanTerms: { ...state.group.loanTerms },
     entries: [],
     countedCash: null,
     closedAt: null,

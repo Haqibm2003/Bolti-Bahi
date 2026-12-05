@@ -41,10 +41,13 @@ export const noMeeting = (): Say =>
  * Savings is read when > 0 or when there is no instalment; the loan left when it is > 0
  * or an instalment is being paid.
  */
-export function readback(member: Member, savings: number, repayment: number, loanLeft: number): Say {
+export function readback(member: Member, savings: number, repayment: number, loanLeft: number, interest = 0): Say {
+  const instalment = `किस्त ${num(repayment)} रुपये`
+  const instalmentEn = `instalment ${rupees(repayment)}`
   const parts = joinParts([
     [savings > 0 || repayment === 0, `बचत ${num(savings)} रुपये`, `savings ${rupees(savings)}`],
-    [repayment > 0, `किस्त ${num(repayment)} रुपये`, `instalment ${rupees(repayment)}`],
+    [repayment > 0 && interest === 0, instalment, instalmentEn],
+    [repayment > 0 && interest > 0, `${instalment}, जिसमें ब्याज ${num(interest)}`, `${instalmentEn}, of which interest ${rupees(interest)}`],
     [loanLeft > 0 || repayment > 0, `कर्ज़ बाकी ${num(loanLeft)}`, `loan left ${rupees(loanLeft)}`],
   ])
   return line(`${member.name}। ${parts.hi}। सही है?`, `${member.nameLatin}. ${capitalise(parts.en)}. Is that right?`)
@@ -82,7 +85,10 @@ export const whichField = (): Say =>
 export const unusual = (amount: number): Say => line(`${num(amount)} रुपये, पक्का?`, `${rupees(amount)}, are you sure?`)
 
 export const overRepay = (loan: number): Say =>
-  line(`कर्ज़ बाकी केवल ${num(loan)} रुपये है। कितनी किस्त?`, `Only ${rupees(loan)} of loan is left. How much instalment?`)
+  line(
+    `कर्ज़ और ब्याज मिलाकर केवल ${num(loan)} रुपये बाकी हैं। कितनी किस्त?`,
+    `Only ${rupees(loan)} is owed, loan and interest together. How much instalment?`,
+  )
 
 export const noLoan = (member: Member): Say =>
   line(`${member.name} का कोई कर्ज़ बाकी नहीं है।`, `${member.nameLatin} has no loan left.`)
@@ -118,9 +124,19 @@ export const balanceNoLoan = (member: Member, savings: number): Say =>
     `${member.nameLatin}. Total savings ${rupees(savings)}. No loan left.`,
   )
 
-/** The passbook summary: `balance`, or `balanceNoLoan` when nothing is owed. */
+export const balanceWithInterest = (member: Member, savings: number, loan: number, interest: number): Say =>
+  line(
+    `${member.name}। कुल बचत ${num(savings)} रुपये। कर्ज़ बाकी ${num(loan)} रुपये, ब्याज बाकी ${num(interest)} रुपये।`,
+    `${member.nameLatin}. Total savings ${rupees(savings)}. Loan left ${rupees(loan)}, interest due ${rupees(interest)}.`,
+  )
+
+/** The passbook summary: `balance`, with interest due when there is some, or `balanceNoLoan` when nothing is owed. */
 export const balanceLine = (member: Member, b: MemberBalance): Say =>
-  b.loan > 0 ? balance(member, b.savings, b.loan) : balanceNoLoan(member, b.savings)
+  b.interestDue > 0
+    ? balanceWithInterest(member, b.savings, b.loan, b.interestDue)
+    : b.loan > 0
+      ? balance(member, b.savings, b.loan)
+      : balanceNoLoan(member, b.savings)
 
 /* ───────────── undo, cancel, repeat ───────────── */
 

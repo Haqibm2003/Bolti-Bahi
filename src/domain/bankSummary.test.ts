@@ -19,7 +19,8 @@ describe('bankSummary', () => {
       attendancePct: 100,
       savingsRegularityPct: 100,
       totalSavings: 24_000,
-      loansOutstanding: 19_800,
+      loansOutstanding: 19_930,
+      interestEarned: 130,
       borrowers: 3,
       loansGiven: 4000,
       repaymentsReceived: 2000,
@@ -45,9 +46,10 @@ describe('bankSummary', () => {
       'हाज़िरी: 100%',
       'नियमित बचत: 100%',
       'कुल बचत: ₹24,000',
-      'कर्ज़ बाकी: ₹19,800 (3 कर्ज़दार)',
+      'कर्ज़ बाकी: ₹19,930 (3 कर्ज़दार)',
       'नया कर्ज़ दिया: ₹4,000',
       'किस्त वापसी: ₹2,000',
+      'ब्याज की कमाई: ₹130',
       'पेटी में: ₹4,200',
       'पंचसूत्र: 5 में से 5 ठीक',
       'नियमित बैठक — ठीक: 4 बैठकें समय पर, हाज़िरी 100%',
@@ -64,9 +66,10 @@ describe('bankSummary', () => {
       'Attendance: 100%',
       'Savings regularity: 100%',
       'Total savings: ₹24,000',
-      'Loans outstanding: ₹19,800 (3 borrowers)',
+      'Loans outstanding: ₹19,930 (3 borrowers)',
       'Loans given: ₹4,000',
       'Repayments received: ₹2,000',
+      'Interest earned: ₹130',
       'Cash in box: ₹4,200',
       'Panchasutra: 5 of 5 met',
       'Regular meetings — met: 4 meetings on schedule, 100% attendance',
@@ -83,7 +86,7 @@ describe('bankSummary', () => {
       meetingsHeld: 5,
       attendancePct: 98,
       totalSavings: 25_100,
-      loansOutstanding: 24_300,
+      loansOutstanding: 24_439,
       borrowers: 4,
       loansGiven: 9000,
       repaymentsReceived: 2500,
@@ -110,7 +113,7 @@ describe('bankSummary', () => {
 
   it('reads the books as they stood on an earlier day', () => {
     const summary = bankSummary(seed, '2026-11-10')
-    expect(summary).toMatchObject({ meetingsHeld: 2, totalSavings: 21_600, loansOutstanding: 16_800, borrowers: 2, cashInBox: 4800 })
+    expect(summary).toMatchObject({ meetingsHeld: 2, totalSavings: 21_600, loansOutstanding: 16_831, borrowers: 2, cashInBox: 4800 })
     expect(summary.checks[0].reason).toEqual({ hi: 'अभी केवल 2 बैठकें हुई हैं', en: 'Only 2 meetings so far' })
   })
 
@@ -140,10 +143,10 @@ describe('bankSummary', () => {
   })
 
   it('flags money sitting idle in the box', () => {
-    const repaid = hold(seed, '2026-11-29', { m04: { repayment: 9800 } })
+    const repaid = hold(seed, '2026-11-29', { m04: { repayment: 9922 } })
     expect(bankSummary(repaid, '2026-11-29').lentPct).toBe(39)
     expect(reasons(repaid, '2026-11-29').lending).toBe('Only 39% is lent out; the rest sits in the box')
-    const cleared = hold(seed, '2026-11-29', { m01: { repayment: 4000 }, m03: { repayment: 6000 }, m04: { repayment: 9800 } })
+    const cleared = hold(seed, '2026-11-29', { m01: { repayment: 4009 }, m03: { repayment: 6073 }, m04: { repayment: 9922 } })
     expect(reasons(cleared, '2026-11-29')).toMatchObject({
       lending: 'No member has a loan; all the money sits in the box',
       repayment: 'ok',

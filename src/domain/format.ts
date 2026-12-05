@@ -37,6 +37,18 @@ export function dateEn(isoDate: string): string {
   return `${d} ${MONTHS_EN[m - 1]} ${y}`
 }
 
+/** "2026-11" → "नवंबर 2026" */
+export function monthHi(yearMonth: string): string {
+  const [y, m] = yearMonth.split('-').map(Number)
+  return `${MONTHS_HI[m - 1]} ${y}`
+}
+
+/** "2026-11" → "Nov 2026" */
+export function monthEn(yearMonth: string): string {
+  const [y, m] = yearMonth.split('-').map(Number)
+  return `${MONTHS_EN[m - 1]} ${y}`
+}
+
 export function weekdayHi(isoDate: string): string {
   return DAYS_HI[parts(isoDate).dow]
 }

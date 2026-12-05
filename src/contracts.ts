@@ -22,6 +22,21 @@ export interface OpeningBalance {
   loan: number
 }
 
+/** How interest is worked out: on the loan still owed, or on the amount lent. */
+export type InterestMethod = 'reducing' | 'flat'
+
+/** The group's rules for internal loans. */
+export interface LoanTerms {
+  /** Interest per month, in percent, e.g. 1 or 1.5; 0 = no interest. */
+  monthlyRate: number
+  method: InterestMethod
+  /** Months to repay a loan; sets how much principal falls due each month. */
+  months: number
+}
+
+/** How often the group meets; the monthly grading counts meetings against it. */
+export type MeetingSchedule = 'weekly' | 'fortnightly' | 'monthly'
+
 export interface Group {
   id: string
   /** e.g. "लक्ष्मी स्वयं सहायता समूह" */
@@ -29,8 +44,11 @@ export interface Group {
   nameLatin: string
   village: string
   villageLatin: string
-  /** Normal weekly savings per member, in rupees. */
+  /** Normal savings per member at each meeting, in rupees. */
   usualSavings: number
+  schedule: MeetingSchedule
+  /** Applies to meetings started from now on; each meeting keeps its own copy. */
+  loanTerms: LoanTerms
   members: Member[]
   /** Balances carried over from the paper books when the group moved to the app. */
   opening: { date: string; cash: number; balances: Record<MemberId, OpeningBalance> }
@@ -62,6 +80,8 @@ export interface Meeting {
   status: 'open' | 'closed'
   /** Cash in the box when the meeting started. */
   openingCash: number
+  /** The group's loan terms when this meeting started. */
+  loanTerms: LoanTerms
   /** At most one entry per member. */
   entries: Entry[]
   /** Cash counted aloud by the treasurer at close. */
@@ -80,7 +100,10 @@ export interface LedgerState {
 
 export interface MemberBalance {
   savings: number
+  /** Principal still owed. */
   loan: number
+  /** Interest charged and not yet paid. */
+  interestDue: number
 }
 
 /* ───────────────────────────── Group setup ───────────────────────────── */
@@ -102,6 +125,9 @@ export interface GroupDraft {
   name: string
   village: string
   usualSavings: number
+  schedule: MeetingSchedule
+  /** Loan terms; a percentage such as 1.5 is kept as typed. */
+  loanTerms: LoanTerms
   /** yyyy-mm-dd: when the group moved from paper to the app. */
   openingDate: string
   /** Cash in the box on that date. */
@@ -307,7 +333,9 @@ export interface CardView {
   savings: number
   repayment: number
   loanGiven: number
-  /** Loan outstanding after this entry. */
+  /** The part of the instalment that pays interest; the rest pays the loan. */
+  interest: number
+  /** Principal outstanding after this entry. */
   loanLeft: number
   status: 'pending' | 'saved' | 'removed'
 }

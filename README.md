@@ -1,6 +1,6 @@
 # बोलती बही · Bolti Bahi — the ledger that speaks
 
-A voice-first ledger for India's women's self-help groups. One shared phone sits in the middle of the circle; each woman speaks her own entry in Hindi, hears it read back with her new balance, and says "हाँ" to save it. At the close the app states the cash that should be in the box and the treasurer counts it aloud, so a gap is caught the same afternoon. Minutes, ledgers and a bank-ready summary write themselves.
+A voice-first ledger for India's women's self-help groups. One shared phone sits in the middle of the circle; each woman speaks her own entry in Hindi, hears it read back with her new balance, and says "हाँ" to save it. At the close the app states the cash that should be in the box and the treasurer counts it aloud, so a gap is caught the same afternoon. Minutes, ledgers, a bank-ready summary and the state's monthly grading sheet write themselves.
 
 A group sets itself up in a few minutes from its paper books (names, savings and loans carried over, cash in the box), and one phone can keep several groups, because a bookkeeper or community resource person usually serves more than one.
 
@@ -36,6 +36,7 @@ The app opens on a sample group so you can try everything at once. For a real gr
 
 - Type or say the group's name and village, and each member's name. **बोलकर नाम जोड़ें** takes several names in one go: "सुनीता, कविता और गीता".
 - Under **और जानकारी · More**, copy each member's savings and loan from the paper books, and the cash in the box. These lock after the first meeting, so the books always add up.
+- Under **बैठक और कर्ज़ के नियम · Meeting and loan rules**, set how often the group meets and its loan interest: a rate per month (1% by default), on the reducing balance or flat, and how many months a loan is repaid over. A worked example on ₹10,000 shows what that means. New rules apply from the next meeting; past meetings keep theirs.
 - New members can join later by voice ("नया सदस्य कविता देवी") or on the same screen from Settings.
 - Tap the group name at the top to switch groups or add another. Each group's books are kept apart on the phone; back each one up from Settings.
 
@@ -44,7 +45,7 @@ The app opens on a sample group so you can try everything at once. For a real gr
 | Say | What happens |
 |---|---|
 | बैठक शुरू करो | Opens today's meeting and says the cash in the box |
-| सविता, बचत सौ, किस्त पाँच सौ | Reads back "…कर्ज़ बाकी 3,500। सही है?" |
+| सविता, बचत सौ, किस्त पाँच सौ | Reads back the instalment split: "…किस्त 500 रुपये, जिसमें ब्याज 9, कर्ज़ बाकी 3,509। सही है?" |
 | हाँ / नहीं | Saves with a chime / asks what to change |
 | Savita saving hundred, installment five hundred | Same entry, mixed Hindi–English |
 | रेखा को पाँच हज़ार का कर्ज़ | Loan, after the group approves aloud |
@@ -73,6 +74,12 @@ Numbers work as digits or words, including डेढ़, ढाई, साढ़
 
 The app never stores audio. Only confirmed entries are saved, on the device, with validated JSON export and import for backup. While someone speaks, the browser's own recogniser hears her; Chrome uses Google's online service for this. The app itself opens and works offline with the keypad.
 
+## Loans, interest and grading
+
+- **Interest** is charged for the days since the last meeting at the group's monthly rate, on the reducing balance or flat. Each instalment pays the interest due first, then the loan, and the read-back says how much was interest. Unpaid interest is carried forward (never charged interest on), and a balance question says what is due.
+- **The loan ledger** shows each loan's principal repaid, interest paid and interest due; the bank summary adds the group's interest earnings; the minutes show the interest in every instalment.
+- **The monthly grading sheet** (बही → ग्रेडिंग) follows the state's DAY-NRLM SHG grading format: regular meetings, attendance, savings, books updated, and principal and interest repaid against what fell due, out of 100, graded A+ to C. Bank and federation loans are not kept in the app, so their two indicators are left out and the member-repayment indicators carry 30 marks each, the weights the state sheet gives for that case. Cadres still fill this sheet by hand in many places; here it comes straight from the meetings.
+
 ## How it is built
 
 ```
@@ -89,7 +96,7 @@ docs/SPEC.md        the behaviour spec the code and tests follow
 - **Language understanding** (`src/nlu`): transliterates Devanagari to Latin and maps both scripts to one phonetic key, so spelling and script don't matter. A number grammar covers every Hindi number word 1–99, सौ/हज़ार/लाख, fractions and English number words. Intents follow a fixed precedence (for example "गीता नहीं आई" is an absence, never a "no"). It is rule-based on purpose: no model, no key, no cost, the same answer every time.
 - **Dialogue engine** (`src/engine`): a pure state machine. Every input (speech, typing, keypad, taps, silence, speech errors) goes through `step()`, which returns the new ledger, the lines to speak in Hindi with English captions, and UI hints. Nothing touches the ledger without a confirmation, and every change is undoable.
 - **Speech** (`src/speech`): wraps the browser's speech recognition (Hindi, India, N-best alternatives) and synthesis behind small interfaces, strictly half-duplex, with Web Audio earcons. Swapping in another recognizer means replacing one adapter.
-- **Domain** (`src/domain`): integer-rupee ledger maths, a seeded demo group with a consistent four-week history, versioned local storage with a validated import, and Hindi/English reports. The bank summary checks the five habits banks look for (Panchasutra).
+- **Domain** (`src/domain`): integer-rupee ledger maths, loan interest (`loans.ts`), the monthly grading sheet (`grading.ts`), a seeded demo group with a consistent four-week history, versioned local storage with a validated import, and Hindi/English reports. The bank summary checks the five habits banks look for (Panchasutra).
 
 ## What it depends on
 
@@ -102,7 +109,7 @@ docs/SPEC.md        the behaviour spec the code and tests follow
 
 ## Tests
 
-`npm test` runs 364 tests: every module, whole meetings through the real parser and engine with exact Hindi lines and cash maths, a meeting run by touch alone in a simulated browser, and 6,000 random turns that must never crash, overpay a loan, or leave books that cannot be saved and reloaded. CI (`.github/workflows/ci.yml`) runs lint, tests and the build, then starts the Docker image and checks that port 3000 serves the app.
+`npm test` runs 390 tests: every module, whole meetings through the real parser and engine with exact Hindi lines and cash maths, a meeting run by touch alone in a simulated browser, and 6,000 random turns that must never crash, overpay a loan, or leave books that cannot be saved and reloaded. CI (`.github/workflows/ci.yml`) runs lint, tests and the build, then starts the Docker image and checks that port 3000 serves the app.
 
 ## License
 

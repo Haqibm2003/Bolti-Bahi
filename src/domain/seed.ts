@@ -6,6 +6,7 @@
  */
 import type { Entry, Group, LedgerState, Member, MemberId } from '../contracts'
 import { cashInBox, closeMeeting, putEntry, startMeeting } from './ledger'
+import { DEFAULT_TERMS } from './loans'
 
 const USUAL_SAVINGS = 100
 
@@ -49,6 +50,8 @@ function seedGroup(): Group {
     village: 'मधुबनी',
     villageLatin: 'Madhubani',
     usualSavings: USUAL_SAVINGS,
+    schedule: 'weekly',
+    loanTerms: { ...DEFAULT_TERMS },
     members,
     opening: {
       date: '2026-10-25',

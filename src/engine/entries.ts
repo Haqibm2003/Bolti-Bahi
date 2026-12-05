@@ -4,7 +4,8 @@
  * Nothing here changes the books; commit.ts does that after हाँ.
  */
 import type { CardView, Draft, Entry, Intent, LedgerState, Member, MemberId, PendingAction, Say, Slot } from '../contracts'
-import { cashInBox, entryFor, isValidAmount, memberBalance, openMeeting } from '../domain/ledger'
+import { cashInBox, entryFor, isValidAmount, memberBalance, openMeeting, putEntry } from '../domain/ledger'
+import { loanStep } from '../domain/loans'
 import { memberQuestion } from './members'
 import * as say from './messages'
 import { baseMode, hasAmounts, memberById, type Reply, speakable, type Turn, type Who } from './turn'
@@ -147,11 +148,16 @@ export function validateEntry(t: Turn, action: EntryAction, accepted?: number): 
   return confirm(t, action)
 }
 
-/** The loan an instalment pays against: in 'replace' mode today's instalment is undone first. */
+/**
+ * What an instalment can pay today: the loan plus interest due, as it stood before today's
+ * instalment. In 'add' mode today's instalment so far is already spent against it.
+ */
 function repayableLoan(ledger: LedgerState, action: EntryAction): number {
-  const loan = memberBalance(ledger, action.draft.memberId).loan
-  const existing = todaysEntry(ledger, action.draft.memberId)
-  return existing && action.mode !== 'add' ? loan + existing.repayment : loan
+  const { memberId } = action.draft
+  const open = openMeeting(ledger)
+  const payable = open ? (loanStep(ledger, memberId, open.id)?.payable ?? 0) : memberBalance(ledger, memberId).loan
+  const existing = todaysEntry(ledger, memberId)
+  return existing && action.mode === 'add' ? payable - existing.repayment : payable
 }
 
 function markAbsent(t: Turn, member: Member): Reply {
@@ -183,7 +189,7 @@ function question(t: Turn, action: PendingAction): Say[] {
   switch (action.kind) {
     case 'entry': {
       const card = actionCard(ledger, action, 'pending')
-      return [say.readback(speakable(ledger, card.memberId), card.savings, card.repayment, card.loanLeft)]
+      return [say.readback(speakable(ledger, card.memberId), card.savings, card.repayment, card.loanLeft, card.interest)]
     }
     case 'loan': {
       const ask = say.loanConfirm(speakable(ledger, action.memberId), action.amount)
@@ -224,17 +230,11 @@ export function actionCard(ledger: LedgerState, action: SaveAction, status: Card
   const memberId = action.kind === 'entry' ? action.draft.memberId : action.memberId
   const existing = todaysEntry(ledger, memberId)
   const before = { savings: existing?.savings ?? 0, repayment: existing?.repayment ?? 0, loanGiven: existing?.loanGiven ?? 0 }
-  // The member's loan without today's entry; the card adds this entry's effect back.
-  const loanBefore = memberBalance(ledger, memberId).loan - before.loanGiven + before.repayment
-  const card = (present: boolean, savings: number, repayment: number, loanGiven: number): CardView => ({
-    memberId,
-    present,
-    savings,
-    repayment,
-    loanGiven,
-    loanLeft: loanBefore + loanGiven - repayment,
-    status,
-  })
+  // Try the entry on a copy of the books: the split into interest and principal comes from the same maths as saving it.
+  const card = (present: boolean, savings: number, repayment: number, loanGiven: number): CardView => {
+    const step = trialStep(ledger, { memberId, present, savings, repayment, loanGiven })
+    return { memberId, present, savings, repayment, loanGiven, interest: step.interest, loanLeft: step.loanLeft, status }
+  }
   switch (action.kind) {
     case 'entry': {
       const { draft, mode } = action
@@ -249,8 +249,22 @@ export function actionCard(ledger: LedgerState, action: SaveAction, status: Card
   }
 }
 
+type Amounts = Pick<Entry, 'memberId' | 'present' | 'savings' | 'repayment' | 'loanGiven'>
+
+/** Interest paid and principal left if this entry were saved in the open meeting. */
+function trialStep(ledger: LedgerState, amounts: Amounts): { interest: number; loanLeft: number } {
+  const open = openMeeting(ledger)
+  if (!open) return { interest: 0, loanLeft: memberBalance(ledger, amounts.memberId).loan }
+  const trial = putEntry(ledger, { ...amounts, id: 'trial', at: '', source: 'voice' })
+  const step = loanStep(trial, amounts.memberId, open.id)
+  return { interest: step?.interestPaid ?? 0, loanLeft: step?.principal ?? 0 }
+}
+
 /** A card for an entry already in the books (shown while undoing it). */
 export function entryCardOf(ledger: LedgerState, entry: Entry, status: CardView['status']): CardView {
   const { memberId, present, savings, repayment, loanGiven } = entry
-  return { memberId, present, savings, repayment, loanGiven, loanLeft: memberBalance(ledger, memberId).loan, status }
+  const open = openMeeting(ledger)
+  const step = open ? loanStep(ledger, memberId, open.id) : undefined
+  const interest = step?.interestPaid ?? 0
+  return { memberId, present, savings, repayment, loanGiven, interest, loanLeft: memberBalance(ledger, memberId).loan, status }
 }

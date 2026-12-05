@@ -22,17 +22,17 @@ describe('a meeting by voice', () => {
     expect(spoken(s, 'बैठक शुरू करो')).toBe('बैठक शुरू। पेटी में 4,200 रुपये हैं। पहला नाम बोलिए।')
 
     const before = s.ledger
-    expect(spoken(s, 'सविता, बचत सौ, किस्त चार सौ')).toContain('किस्त 400 रुपये, कर्ज़ बाकी 3,600। सही है?')
+    expect(spoken(s, 'सविता, बचत सौ, किस्त चार सौ')).toContain('किस्त 400 रुपये, जिसमें ब्याज 9, कर्ज़ बाकी 3,609। सही है?')
     expect(spoken(s, 'नहीं')).toBe('क्या बदलना है: नाम, बचत या किस्त?')
     expect(spoken(s, 'किस्त')).toBe('कितनी किस्त?')
-    expect(spoken(s, 'पाँच सौ')).toBe('सविता देवी। बचत 100 रुपये, किस्त 500 रुपये, कर्ज़ बाकी 3,500। सही है?')
+    expect(spoken(s, 'पाँच सौ')).toBe('सविता देवी। बचत 100 रुपये, किस्त 500 रुपये, जिसमें ब्याज 9, कर्ज़ बाकी 3,509। सही है?')
     expect(s.ledger).toBe(before)
     expect(spoken(s, 'हाँ')).toBe('दर्ज हो गया।')
-    expect(memberBalance(s.ledger, 'm01')).toEqual({ savings: 2100, loan: 3500 })
+    expect(memberBalance(s.ledger, 'm01')).toEqual({ savings: 2100, loan: 3509, interestDue: 0 })
 
     s.script('रेखा को पाँच हज़ार का कर्ज़', 'हाँ', 'गीता नहीं आई', 'हाँ')
     const balance = s.say('सविता का हिसाब बताओ')
-    expect(hi(balance)).toEqual(['सविता देवी। कुल बचत 2,100 रुपये। कर्ज़ बाकी 3,500 रुपये।'])
+    expect(hi(balance)).toEqual(['सविता देवी। कुल बचत 2,100 रुपये। कर्ज़ बाकी 3,509 रुपये।'])
     expect(balance.passbookMemberId).toBe('m01')
   })
 
@@ -58,7 +58,7 @@ describe('a meeting by voice', () => {
   ])('gives the same books for %s speech', (_, lines) => {
     const s = meeting()
     s.script(...lines)
-    expect(memberBalance(s.ledger, 'm01')).toEqual({ savings: 2100, loan: 3500 })
+    expect(memberBalance(s.ledger, 'm01')).toEqual({ savings: 2100, loan: 3509, interestDue: 0 })
   })
 
   it('asks which of two similar names was meant', () => {
@@ -73,7 +73,7 @@ describe('a meeting by voice', () => {
     s.script('बैठक शुरू करो')
     expect(spoken(s, 'सविता बचत पाँच हज़ार')).toBe('5,000 रुपये, पक्का?')
     s.script('नहीं')
-    expect(spoken(s, 'सविता किस्त नौ हज़ार')).toContain('कर्ज़ बाकी केवल 4,000 रुपये है।')
+    expect(spoken(s, 'सविता किस्त नौ हज़ार')).toContain('कर्ज़ और ब्याज मिलाकर केवल 4,009 रुपये बाकी हैं।')
   })
 
   it('undoes the last saved entry exactly', () => {
@@ -102,13 +102,13 @@ describe('members by voice', () => {
     expect(spoken(s, 'हाँ')).toBe('कविता देवी समूह में जुड़ गईं। अब 13 सदस्य हैं।')
     const kavita = s.ledger.group.members.at(-1)!
     expect(kavita).toMatchObject({ name: 'कविता देवी', nameLatin: 'Kavita Devi' })
-    expect(memberBalance(s.ledger, kavita.id)).toEqual({ savings: 0, loan: 0 })
+    expect(memberBalance(s.ledger, kavita.id)).toEqual({ savings: 0, loan: 0, interestDue: 0 })
     expect(importLedger(exportLedger(s.ledger))).toEqual({ ok: true, state: s.ledger })
 
     s.script('बैठक शुरू करो')
     expect(spoken(s, 'कविता बचत सौ')).toBe('कविता देवी। बचत 100 रुपये। सही है?')
     s.script('हाँ')
-    expect(memberBalance(s.ledger, kavita.id)).toEqual({ savings: 100, loan: 0 })
+    expect(memberBalance(s.ledger, kavita.id)).toEqual({ savings: 100, loan: 0, interestDue: 0 })
   })
 
   it('refuses a name already in the group and asks for a missing name', () => {

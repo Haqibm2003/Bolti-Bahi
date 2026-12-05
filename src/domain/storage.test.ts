@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { LedgerState } from '../contracts'
-import { putEntry, startMeeting } from './ledger'
+import { memberBalance, putEntry, startMeeting } from './ledger'
+import { NO_INTEREST } from './loans'
 import { createSeed } from './seed'
 import {
   DEFAULT_SETTINGS,
@@ -283,12 +284,12 @@ describe('export and import', () => {
     [
       'an instalment from a member without a loan',
       tampered(['meetings', 0, 'entries', 1, 'repayment'], 500),
-      'meetings[0].entries[1].repayment must be at most 0, the loan "m02" owes (found 500)',
+      'meetings[0].entries[1].repayment must be at most 0, the loan and interest "m02" owes (found 500)',
     ],
     [
       'an instalment larger than the loan left',
       tampered(['meetings', 2, 'entries', 2, 'repayment'], 6500),
-      'meetings[2].entries[2].repayment must be at most 6,000, the loan "m03" owes (found 6,500)',
+      'meetings[2].entries[2].repayment must be at most 6,045, the loan and interest "m03" owes (found 6,500)',
     ],
     [
       'a closed meeting left uncounted with less than nothing in the box',
@@ -300,6 +301,33 @@ describe('export and import', () => {
     ],
   ])('rejects %s with a precise error', (_case, json, error) => {
     expect(importLedger(json)).toEqual({ ok: false, error })
+  })
+
+  it('opens books saved before loan rules existed: no interest, weekly meetings', () => {
+    const json = edited((r) => {
+      const legacy = r as unknown as { group: Record<string, unknown>; meetings: Record<string, unknown>[] }
+      delete legacy.group.loanTerms
+      delete legacy.group.schedule
+      for (const m of legacy.meetings) delete m.loanTerms
+    })
+    const result = importLedger(json)
+    if (!result.ok) throw new Error(result.error)
+    expect(result.state.group).toMatchObject({ schedule: 'weekly', loanTerms: NO_INTEREST })
+    expect(result.state.meetings.every((m) => m.loanTerms.monthlyRate === 0)).toBe(true)
+    expect(memberBalance(result.state, 'm03')).toEqual({ savings: 2000, loan: 6000, interestDue: 0 })
+  })
+
+  it('keeps loan rules through a backup, and refuses a rate out of range', () => {
+    const seed = createSeed()
+    expect(importLedger(exportLedger(seed))).toEqual({ ok: true, state: seed })
+    expect(importLedger(edited((r) => void (r.group.loanTerms.monthlyRate = 9)))).toEqual({
+      ok: false,
+      error: 'group.loanTerms.monthlyRate must be a percentage from 0 to 5 (found 9)',
+    })
+    expect(importLedger(edited((r) => void (r.meetings[0].loanTerms.months = 0)))).toEqual({
+      ok: false,
+      error: 'meetings[0].loanTerms.months must be whole months from 1 to 60 (found 0)',
+    })
   })
 
   it('accepts an instalment paid from a loan given at the same meeting, and a missing count', () => {

@@ -11,6 +11,7 @@
 import type { Entry, Group, LedgerState, Meeting, Member, MemberId, Say } from '../contracts'
 import { dateEn, dateHi, rupees, weekdayEn, weekdayHi } from './format'
 import { cashInBox, closingCash, entryFor, expectedCash, meetingTotals, memberBalance, memberEntries } from './ledger'
+import { loanAccount, loanStep, termsText } from './loans'
 import {
   cashVerdict,
   counted,
@@ -55,7 +56,7 @@ export function minutes(state: LedgerState, meetingId: string): ReportLines {
     meetingTitle(meeting),
     attendanceLine(state.group, meeting),
     savingsLine(recorded),
-    repaymentLine(recorded),
+    repaymentLine(state, meeting, recorded),
     ...loanLines(recorded),
     ...cashLines(meeting),
   ])
@@ -106,17 +107,25 @@ function savingsLine(recorded: readonly MemberEntry[]): Say {
   )
 }
 
-function repaymentLine(recorded: readonly MemberEntry[]): Say {
+/** "किस्त: मीना देवी ₹500 (ब्याज ₹16)…": each instalment, with the part that paid interest. */
+function repaymentLine(state: LedgerState, meeting: Meeting, recorded: readonly MemberEntry[]): Say {
   const payers = recorded.filter(({ entry }) => entry.repayment > 0)
   if (payers.length === 0) return say('किस्त: कोई नहीं।', 'Instalments: none.')
-  const each = payers.map(({ member, entry }) => {
+  const interest = payers.map(({ member }) => loanStep(state, member.id, meeting.id)?.interestPaid ?? 0)
+  const each = payers.map(({ member, entry }, i) => {
     const paid = rupees(entry.repayment)
-    return say(`${member.name} ${paid}`, `${member.nameLatin} ${paid}`)
+    const part = interest[i] > 0 ? say(` (ब्याज ${rupees(interest[i])})`, ` (interest ${rupees(interest[i])})`) : say('', '')
+    return say(`${member.name} ${paid}${part.hi}`, `${member.nameLatin} ${paid}${part.en}`)
   })
   const clauses = [labelled('किस्त', 'Instalments', joined(each))]
+  const totalInterest = sum(interest)
   if (payers.length > 1) {
     const total = rupees(sum(payers.map(({ entry }) => entry.repayment)))
-    clauses.push(say(`कुल ${total}`, `Total ${total}`))
+    clauses.push(
+      totalInterest > 0
+        ? say(`कुल ${total}, जिसमें ब्याज ${rupees(totalInterest)}`, `Total ${total}, of which interest ${rupees(totalInterest)}`)
+        : say(`कुल ${total}`, `Total ${total}`),
+    )
   }
   return sentences(clauses)
 }
@@ -229,15 +238,21 @@ export interface LoanRow {
   /** Loan carried over from the paper books. */
   opening: number
   given: number
+  /** All instalments paid: interest first, the rest against the loan. */
   repaid: number
-  /** opening + given − repaid */
+  interestPaid: number
+  /** opening + given − (repaid − interestPaid) */
   outstanding: number
+  /** Interest charged and not yet paid. */
+  interestDue: number
 }
+
+type LoanTotals = Omit<LoanRow, 'member'>
 
 export interface LoanLedger {
   /** Members who ever had a loan, in member-list order. */
   rows: LoanRow[]
-  totals: { opening: number; given: number; repaid: number; outstanding: number }
+  totals: LoanTotals
   lines: ReportLines
 }
 
@@ -245,35 +260,54 @@ export function loanLedger(state: LedgerState): LoanLedger {
   const { group } = state
   const rows = group.members.flatMap((member): LoanRow[] => {
     const entries = memberEntries(state, member.id).map(({ entry }) => entry)
+    const account = loanAccount(state, member.id)
     const row: LoanRow = {
       member,
       opening: openingOf(group, member.id).loan,
       given: sum(entries.map((e) => e.loanGiven)),
       repaid: sum(entries.map((e) => e.repayment)),
-      outstanding: memberBalance(state, member.id).loan,
+      interestPaid: account.interestPaid,
+      outstanding: account.principal,
+      interestDue: account.interestDue,
     }
     // A repayment without a loan cannot happen in the app, but must not vanish from the books if imported.
     return row.opening > 0 || row.given > 0 || row.repaid > 0 ? [row] : []
   })
-  const totals = {
-    opening: sum(rows.map((r) => r.opening)),
-    given: sum(rows.map((r) => r.given)),
-    repaid: sum(rows.map((r) => r.repaid)),
-    outstanding: sum(rows.map((r) => r.outstanding)),
+  const total = (key: keyof LoanTotals) => sum(rows.map((r) => r[key]))
+  const totals: LoanTotals = {
+    opening: total('opening'),
+    given: total('given'),
+    repaid: total('repaid'),
+    interestPaid: total('interestPaid'),
+    outstanding: total('outstanding'),
+    interestDue: total('interestDue'),
   }
+  const terms = termsText(group.loanTerms)
   const body =
     rows.length === 0
       ? [say('किसी सदस्य पर कर्ज़ नहीं।', 'No member has a loan.')]
-      : rows.map(({ member, opening, given, repaid, outstanding }) =>
-          say(
-            `${member.name}: बाकी ${rupees(outstanding)} (पुराना ${rupees(opening)} + नया ${rupees(given)} − चुकाया ${rupees(repaid)})`,
-            `${member.nameLatin}: ${rupees(outstanding)} left (opening ${rupees(opening)} + new ${rupees(given)} − repaid ${rupees(repaid)})`,
-          ),
-        )
+      : rows.map(({ member, opening, given, repaid, interestPaid, outstanding, interestDue }) => {
+          const principal = repaid - interestPaid
+          const due = interestDue > 0 ? say(`, ब्याज बाकी ${rupees(interestDue)}`, `, interest due ${rupees(interestDue)}`) : say('', '')
+          const paid = interestPaid > 0 ? say(`; ब्याज दिया ${rupees(interestPaid)}`, `; interest paid ${rupees(interestPaid)}`) : say('', '')
+          return say(
+            `${member.name}: बाकी ${rupees(outstanding)}${due.hi} (पुराना ${rupees(opening)} + नया ${rupees(given)} − चुकाया ${rupees(principal)})${paid.hi}`,
+            `${member.nameLatin}: ${rupees(outstanding)} left${due.en} (opening ${rupees(opening)} + new ${rupees(given)} − repaid ${rupees(principal)})${paid.en}`,
+          )
+        })
   const lines = toLines([
     titleLine('कर्ज़ खाता', 'Loan ledger', group),
+    say(`नियम: ${terms.hi}`, `Terms: ${terms.en}`),
     ...body,
     say(`कुल कर्ज़ बाकी: ${rupees(totals.outstanding)}`, `Total loans outstanding: ${rupees(totals.outstanding)}`),
+    ...(totals.interestPaid > 0 || totals.interestDue > 0
+      ? [
+          say(
+            `ब्याज की कमाई: ${rupees(totals.interestPaid)} · ब्याज बाकी: ${rupees(totals.interestDue)}`,
+            `Interest earned: ${rupees(totals.interestPaid)} · Interest due: ${rupees(totals.interestDue)}`,
+          ),
+        ]
+      : []),
   ])
   return { rows, totals, lines }
 }

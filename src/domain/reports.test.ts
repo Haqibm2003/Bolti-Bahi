@@ -25,7 +25,7 @@ describe('minutes', () => {
         'बैठक 5 — रविवार, 29 नवंबर 2026',
         'हाज़िरी: 11/12। गैरहाज़िर: गीता देवी।',
         'बचत: 11 सदस्यों से कुल ₹1,100।',
-        'किस्त: सविता देवी ₹500।',
+        'किस्त: सविता देवी ₹500 (ब्याज ₹9)।',
         'समूह की मंज़ूरी से रेखा देवी को ₹5,000 का कर्ज़ दिया गया।',
         'पेटी: शुरू में ₹4,200, होने चाहिए ₹800, गिने गए ₹700 — ₹100 कम।',
         'अंतर दर्ज करके बैठक बंद की गई।',
@@ -35,7 +35,7 @@ describe('minutes', () => {
         'Meeting 5 — Sunday, 29 Nov 2026',
         'Attendance: 11/12. Absent: Geeta Devi.',
         'Savings: ₹1,100 from 11 members.',
-        'Instalments: Savita Devi ₹500.',
+        'Instalments: Savita Devi ₹500 (interest ₹9).',
         "With the group's approval, Rekha Devi was given a loan of ₹5,000.",
         'Cash box: opening ₹4,200, expected ₹800, counted ₹700 — ₹100 short.',
         'Closed with the difference noted.',
@@ -50,7 +50,7 @@ describe('minutes', () => {
         'बैठक 4 — रविवार, 22 नवंबर 2026',
         'हाज़िरी: 12/12। सभी हाज़िर।',
         'बचत: 12 सदस्यों से कुल ₹1,200।',
-        'किस्त: कमला देवी ₹500।',
+        'किस्त: कमला देवी ₹500 (ब्याज ₹24)।',
         'समूह की मंज़ूरी से सविता देवी को ₹4,000 का कर्ज़ दिया गया।',
         'पेटी: शुरू में ₹6,500, होने चाहिए ₹4,200, गिने गए ₹4,200 — हिसाब मिल गया।',
       ],
@@ -59,7 +59,7 @@ describe('minutes', () => {
         'Meeting 4 — Sunday, 22 Nov 2026',
         'Attendance: 12/12. Everyone present.',
         'Savings: ₹1,200 from 12 members.',
-        'Instalments: Kamla Devi ₹500.',
+        'Instalments: Kamla Devi ₹500 (interest ₹24).',
         "With the group's approval, Savita Devi was given a loan of ₹4,000.",
         'Cash box: opening ₹6,500, expected ₹4,200, counted ₹4,200 — accounts match.',
       ],
@@ -73,7 +73,7 @@ describe('minutes', () => {
       'बैठक 5 — रविवार, 29 नवंबर 2026 (चल रही है)',
       'हाज़िरी: 1/12। गैरहाज़िर: गीता देवी। एंट्री बाकी: सरिता देवी, मीना देवी, कमला देवी, रेखा देवी, सुनीता देवी, अनीता देवी, पुष्पा देवी, राधा देवी, शांति देवी, उषा देवी।',
       'बचत: 1 सदस्य से कुल ₹100।',
-      'किस्त: सविता देवी ₹500।',
+      'किस्त: सविता देवी ₹500 (ब्याज ₹9)।',
       'नया कर्ज़: कोई नहीं।',
       'पेटी: शुरू में ₹4,200, अभी होने चाहिए ₹4,800 — गिनती बाकी।',
     ])
@@ -89,8 +89,8 @@ describe('minutes', () => {
     const { hi, en } = minutes(gappy, 't-2026-11-29')
     expect(hi[2]).toBe('हाज़िरी: 10/12। गैरहाज़िर: शांति देवी, उषा देवी।')
     expect(en[2]).toBe('Attendance: 10/12. Absent: Shanti Devi, Usha Devi.')
-    expect(hi[4]).toBe('किस्त: मीना देवी ₹500, कमला देवी ₹500। कुल ₹1,000।')
-    expect(en[4]).toBe('Instalments: Meena Devi ₹500, Kamla Devi ₹500. Total ₹1,000.')
+    expect(hi[4]).toBe('किस्त: मीना देवी ₹500 (ब्याज ₹42), कमला देवी ₹500 (ब्याज ₹23)। कुल ₹1,000, जिसमें ब्याज ₹65।')
+    expect(en[4]).toBe('Instalments: Meena Devi ₹500 (interest ₹42), Kamla Devi ₹500 (interest ₹23). Total ₹1,000, of which interest ₹65.')
   })
 
   it('notes extra cash, and a count that was never recorded', () => {
@@ -128,7 +128,7 @@ describe('books agree with the ledger', () => {
     const loans = loanLedger(state)
     for (const row of loans.rows) {
       expect(row.outstanding).toBe(memberBalance(state, row.member.id).loan)
-      expect(row.opening + row.given - row.repaid).toBe(row.outstanding)
+      expect(row.opening + row.given - (row.repaid - row.interestPaid)).toBe(row.outstanding)
     }
     expect(loans.totals.outstanding).toBe(groupTotals(state).loans)
 
@@ -176,20 +176,21 @@ describe('loanLedger', () => {
     const book = loanLedger(seed)
     expect(book.rows.map((r) => [r.member.id, r.opening, r.given, r.repaid, r.outstanding])).toEqual([
       ['m01', 0, 4000, 0, 4000],
-      ['m03', 7000, 0, 1000, 6000],
-      ['m04', 10_800, 0, 1000, 9800],
+      ['m03', 7000, 0, 1000, 6031],
+      ['m04', 10_800, 0, 1000, 9899],
     ])
-    expect(book.totals).toEqual({ opening: 17_800, given: 4000, repaid: 2000, outstanding: 19_800 })
-    expect(book.lines.hi.slice(1, 3)).toEqual([
+    expect(book.totals).toEqual({ opening: 17_800, given: 4000, repaid: 2000, interestPaid: 130, outstanding: 19_930, interestDue: 28 })
+    expect(book.lines.hi.slice(1, 4)).toEqual([
+      'नियम: 1% महीना, घटते कर्ज़ पर · 12 महीने में वापसी',
       'सविता देवी: बाकी ₹4,000 (पुराना ₹0 + नया ₹4,000 − चुकाया ₹0)',
-      'मीना देवी: बाकी ₹6,000 (पुराना ₹7,000 + नया ₹0 − चुकाया ₹1,000)',
+      'मीना देवी: बाकी ₹6,031, ब्याज बाकी ₹28 (पुराना ₹7,000 + नया ₹0 − चुकाया ₹969); ब्याज दिया ₹31',
     ])
-    expect(book.lines.en[2]).toBe('Meena Devi: ₹6,000 left (opening ₹7,000 + new ₹0 − repaid ₹1,000)')
-    expect(book.lines.hi.at(-1)).toBe('कुल कर्ज़ बाकी: ₹19,800')
+    expect(book.lines.en[3]).toBe('Meena Devi: ₹6,031 left, interest due ₹28 (opening ₹7,000 + new ₹0 − repaid ₹969); interest paid ₹31')
+    expect(book.lines.hi.slice(-2)).toEqual(['कुल कर्ज़ बाकी: ₹19,930', 'ब्याज की कमाई: ₹130 · ब्याज बाकी: ₹28'])
     expect(loanLedger(fifth).rows.map((r) => [r.member.id, r.outstanding])).toEqual([
-      ['m01', 3500],
-      ['m03', 6000],
-      ['m04', 9800],
+      ['m01', 3509],
+      ['m03', 6031],
+      ['m04', 9899],
       ['m05', 5000],
     ])
   })
@@ -200,6 +201,7 @@ describe('loanLedger', () => {
     expect(loanLedger(debtFree).rows).toEqual([])
     expect(loanLedger(debtFree).lines.en).toEqual([
       'Loan ledger — Lakshmi Swayam Sahayata Samooh, Madhubani',
+      'Terms: 1% a month on the reducing balance · repaid over 12 months',
       'No member has a loan.',
       'Total loans outstanding: ₹0',
     ])

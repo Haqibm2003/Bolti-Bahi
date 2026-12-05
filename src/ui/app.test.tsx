@@ -5,6 +5,7 @@ import App from '../App'
 import type { GroupDraft } from '../contracts'
 import { draftOf } from '../domain/group'
 import { memberBalance, openMeeting } from '../domain/ledger'
+import { loanAccount } from '../domain/loans'
 import { readLedger, type StorageLike } from '../domain/storage'
 import { VoiceController } from '../speech'
 import { AppStore } from './appStore'
@@ -38,7 +39,10 @@ describe('store', () => {
     await say(store, 'बैठक शुरू करो', 'सविता, बचत सौ, किस्त पाँच सौ', 'हाँ')
     const reloaded = setup(storage).store.getSnapshot()
     expect(reloaded.engine.mode.kind).toBe('ready')
-    expect(memberBalance(reloaded.ledger, 'm01')).toEqual({ savings: 2100, loan: 3500 })
+    // Interest depends on the days since the last meeting, so check the split adds up rather than a fixed figure.
+    const step = loanAccount(reloaded.ledger, 'm01').steps.at(-1)!
+    expect(step.interestPaid + step.principalPaid).toBe(500)
+    expect(memberBalance(reloaded.ledger, 'm01')).toEqual({ savings: 2100, loan: 4000 - step.principalPaid, interestDue: 0 })
   })
 
   it('plays the whole demo on practice books and never touches the real ones', async () => {
@@ -82,10 +86,13 @@ describe('app', () => {
     await tap(/^सविता/)
     fireEvent.change(screen.getByLabelText(/^किस्त/), { target: { value: '500' } })
     await tap(/^आगे बढ़ें/)
-    expect(screen.getAllByText(/कर्ज़ बाकी 3,500। सही है\?/).length).toBeGreaterThan(0)
+    // The read-back splits the instalment: interest for the days since the last meeting, the rest off the loan.
+    expect(screen.getAllByText(/किस्त 500 रुपये, जिसमें ब्याज \d+, कर्ज़ बाकी 3,\d{3}। सही है\?/).length).toBeGreaterThan(0)
     expect(memberBalance(store.getSnapshot().ledger, 'm01').loan).toBe(4000)
     await tap(/^हाँ/)
-    expect(memberBalance(store.getSnapshot().ledger, 'm01').loan).toBe(3500)
+    const step = loanAccount(store.getSnapshot().ledger, 'm01').steps.at(-1)!
+    expect(step.interestPaid).toBeGreaterThan(0)
+    expect(memberBalance(store.getSnapshot().ledger, 'm01').loan).toBe(4000 - (500 - step.interestPaid))
 
     await tap(/^बैठक बंद करो/)
     await tap(/^हाँ/)
@@ -117,6 +124,8 @@ describe('groups on one phone', () => {
     name,
     village: 'सीतापुर',
     usualSavings: 50,
+    schedule: 'weekly',
+    loanTerms: { monthlyRate: 1, method: 'reducing', months: 12 },
     openingDate: '2026-12-01',
     openingCash: 1500,
     members: [
@@ -133,7 +142,7 @@ describe('groups on one phone', () => {
     await say(store, 'बैठक शुरू करो', 'सुनीता, बचत पचास', 'हाँ')
     const reloaded = setup(storage).store.getSnapshot()
     expect(reloaded.ledger.group.name).toBe('दुर्गा स्वयं सहायता समूह')
-    expect(memberBalance(reloaded.ledger, reloaded.ledger.group.members[0].id)).toEqual({ savings: 650, loan: 2000 })
+    expect(memberBalance(reloaded.ledger, reloaded.ledger.group.members[0].id)).toMatchObject({ savings: 650, loan: 2000 })
   })
 
   it("switches between groups and keeps each group's books", async () => {
@@ -189,5 +198,25 @@ describe('groups on one phone', () => {
     expect(store.getSnapshot().ledger.group.members.map((m) => m.name)).toEqual(['सुनीता देवी', 'कविता देवी'])
     expect(screen.queryByText(/यह नमूना समूह है/)).toBeNull()
     expect(screen.getAllByText(/दुर्गा समूह/).length).toBeGreaterThan(0)
+  })
+
+  it('sets the loan rules on the form, and the books grade the month', async () => {
+    const { store } = setup()
+    render(<App store={store} />)
+    act(() => store.actions.editGroup('edit'))
+    fireEvent.change(screen.getByLabelText(/^ब्याज \(% हर महीने\)/), { target: { value: '१.५' } })
+    fireEvent.click(screen.getByRole('radio', { name: /^फ्लैट/ }))
+    fireEvent.click(screen.getByRole('radio', { name: /^हर 15 दिन/ }))
+    expect(screen.getByText(/पहले महीने ब्याज ₹150/)).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: /^सहेजें/ }))
+    await settled()
+    expect(store.getSnapshot().ledger.group).toMatchObject({
+      schedule: 'fortnightly',
+      loanTerms: { monthlyRate: 1.5, method: 'flat', months: 12 },
+    })
+    act(() => store.actions.setView('books'))
+    fireEvent.click(screen.getByRole('tab', { name: /^ग्रेडिंग/ }))
+    expect(screen.getByText(/^ग्रेड A\+: उत्कृष्ट/)).toBeTruthy()
+    expect(screen.getByRole('tabpanel').textContent).toContain('4 बैठकें हुईं, 2 ज़रूरी')
   })
 })
