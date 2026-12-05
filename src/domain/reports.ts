@@ -12,6 +12,7 @@ import type { Entry, Group, LedgerState, Meeting, Member, MemberId, Say } from '
 import { dateEn, dateHi, rupees, weekdayEn, weekdayHi } from './format'
 import { cashInBox, closingCash, entryFor, expectedCash, meetingTotals, memberBalance, memberEntries } from './ledger'
 import { loanAccount, loanStep, termsText } from './loans'
+import { checkSeals, sealLine, type SealCheck } from './seal'
 import {
   cashVerdict,
   counted,
@@ -47,10 +48,11 @@ export function meetingTitle(meeting: Meeting): Say {
  * The minutes of one meeting: group, date, attendance, savings, instalments,
  * each new loan as a group resolution, and the cash count. Empty for an unknown meeting.
  */
-export function minutes(state: LedgerState, meetingId: string): ReportLines {
+export function minutes(state: LedgerState, meetingId: string, seals: SealCheck = checkSeals(state)): ReportLines {
   const meeting = state.meetings.find((m) => m.id === meetingId)
   if (!meeting) return toLines([])
   const recorded = roster(state.group, meeting)
+  const seal = sealLine(meeting, seals.states.get(meeting.id))
   return toLines([
     groupLine(state.group),
     meetingTitle(meeting),
@@ -59,6 +61,7 @@ export function minutes(state: LedgerState, meetingId: string): ReportLines {
     repaymentLine(state, meeting, recorded),
     ...loanLines(recorded),
     ...cashLines(meeting),
+    ...(seal ? [seal] : []),
   ])
 }
 

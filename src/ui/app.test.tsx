@@ -2,11 +2,13 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import App from '../App'
-import type { GroupDraft } from '../contracts'
+import type { GroupDraft, LedgerState } from '../contracts'
 import { draftOf } from '../domain/group'
 import { memberBalance, openMeeting } from '../domain/ledger'
 import { loanAccount } from '../domain/loans'
-import { readLedger, type StorageLike } from '../domain/storage'
+import { sampleGroups } from '../domain/sampleGroups'
+import { exportLedger, readLedger, type StorageLike } from '../domain/storage'
+import { hold } from '../domain/testLedgers'
 import { VoiceController } from '../speech'
 import { AppStore } from './appStore'
 
@@ -218,5 +220,46 @@ describe('groups on one phone', () => {
     fireEvent.click(screen.getByRole('tab', { name: /^ग्रेडिंग/ }))
     expect(screen.getByText(/^ग्रेड A\+: उत्कृष्ट/)).toBeTruthy()
     expect(screen.getByRole('tabpanel').textContent).toContain('4 बैठकें हुईं, 2 ज़रूरी')
+  })
+})
+
+describe('the CRP dashboard', () => {
+  const file = (s: LedgerState) => ({ name: `${s.group.id}.json`, text: exportLedger(s) })
+
+  it('adds groups from backup files, takes only new meetings, and refuses older copies', () => {
+    const { store, storage } = setup()
+    const [, durga, saraswati] = sampleGroups()
+    const first = store.actions.collectBackups([file(durga), file(saraswati), { name: 'note.json', text: '{}' }])
+    expect(first.map((r) => [r.taken, r.message.en.split(':')[0]])).toEqual([
+      [true, 'New group added'],
+      [true, 'New group added'],
+      [false, 'Not a Bolti Bahi backup, or damaged'],
+    ])
+    // The untouched sample made way for the real groups.
+    expect(store.getSnapshot().groups.map((g) => g.id)).toEqual(['g-sample-durga', 'g-sample-saraswati'])
+
+    const later = hold(durga, '2026-11-22')
+    expect(store.actions.collectBackups([file(later)])[0].message.en).toBe('1 new meeting added')
+    expect(store.actions.collectBackups([file(durga)])[0]).toMatchObject({
+      taken: false,
+      message: { en: 'An older copy: this phone has 1 more meeting. Nothing changed.' },
+    })
+    const reloaded = setup(storage).store
+    expect(reloaded.actions.allBooks().map((s) => [s.group.id, s.meetings.length])).toEqual([
+      ['g-sample-durga', 3],
+      ['g-sample-saraswati', 4],
+    ])
+  })
+
+  it('shows the practice groups with their grades and alerts, without touching the books', () => {
+    const { store, storage } = setup()
+    render(<App store={store} />)
+    act(() => store.actions.setView('federation'))
+    fireEvent.click(screen.getByRole('button', { name: /^नमूना देखें/ }))
+    expect(screen.getAllByText(/दुर्गा स्वयं सहायता समूह/).length).toBeGreaterThan(0)
+    expect(screen.getByText(/^मुहर टूटी: बैठक 3/)).toBeTruthy()
+    expect(screen.getByText(/^ग्रेड C/)).toBeTruthy()
+    expect(store.getSnapshot().groups).toHaveLength(1)
+    expect(readLedger(storage).status).toBe('empty')
   })
 })

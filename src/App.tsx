@@ -5,6 +5,7 @@ import type { AppStore } from './ui/appStore'
 import { ErrorBoundary } from './ui/ErrorBoundary'
 import { Action, T } from './ui/parts'
 import { Books } from './ui/screens/Books'
+import { Federation } from './ui/screens/Federation'
 import { GroupScreen } from './ui/screens/Group'
 import { Groups } from './ui/screens/Groups'
 import { Home } from './ui/screens/Home'
@@ -22,13 +23,14 @@ const SCREENS: Record<View, () => ReactNode> = {
   settings: Settings,
   group: GroupScreen,
   groups: Groups,
+  federation: Federation,
 }
 
 /** Screens with their own controls instead of the voice dock. */
-const NO_DOCK: ReadonlySet<View> = new Set(['books', 'settings', 'group', 'groups'])
+const NO_DOCK: ReadonlySet<View> = new Set(['books', 'settings', 'group', 'groups', 'federation'])
 
 /** Sub-screens light up the tab they belong to. */
-const TAB_OF: Partial<Record<View, View>> = { passbook: 'home', group: 'home', groups: 'home' }
+const TAB_OF: Partial<Record<View, View>> = { passbook: 'home', group: 'home', groups: 'home', federation: 'home' }
 
 const NAV: { view: View; hi: string; en: string; icon: LucideIcon }[] = [
   { view: 'home', hi: 'होम', en: 'Home', icon: House },

@@ -1,8 +1,10 @@
-import { Download, Layers, PlayCircle, Plus, RotateCcw, Square, Upload, UserPen } from 'lucide-react'
+import { Download, LayoutDashboard, Layers, PlayCircle, Plus, RotateCcw, Send, Square, Upload, UserPen } from 'lucide-react'
 import { useRef, useState } from 'react'
 import { todayISO } from '../../domain/format'
 import { isSampleGroup } from '../../domain/group'
 import { exportFileName, SPEECH_RATE } from '../../domain/storage'
+import { backupMessage } from '../../domain/sync'
+import { downloadText, shareFile } from '../files'
 import { Action, Card, T, Title } from '../parts'
 import { useApp } from '../store'
 
@@ -53,6 +55,7 @@ function GroupCard() {
       {groups.length > 1 && (
         <Action hi={`सभी समूह (${groups.length})`} en="All groups on this phone" icon={Layers} className="w-full" onClick={() => setView('groups')} />
       )}
+      <Action hi="सभी समूहों का हाल (CRP)" en="All groups at a glance (for the CRP)" icon={LayoutDashboard} className="w-full" onClick={() => setView('federation')} />
     </Card>
   )
 }
@@ -64,12 +67,16 @@ function Backup() {
   const [confirming, setConfirming] = useState(false)
 
   function download() {
-    const url = URL.createObjectURL(new Blob([exportData()], { type: 'application/json' }))
-    const link = document.createElement('a')
-    link.href = url
-    link.download = exportFileName(ledger, todayISO())
-    link.click()
-    setTimeout(() => URL.revokeObjectURL(url), 1000)
+    downloadText(exportData(), exportFileName(ledger, todayISO()), 'application/json')
+  }
+
+  async function send() {
+    const message = backupMessage(ledger)
+    const sent = await shareFile(exportData(), exportFileName(ledger, todayISO()), 'application/json', `${message.hi}
+${message.en}`)
+    if (sent === 'downloaded') {
+      setMessage({ hi: 'फ़ाइल सहेजी गई। इसे WhatsApp पर भेजें।', en: 'The file was saved. Send it on WhatsApp.', ok: true })
+    }
   }
 
   async function load(chosen: File | undefined) {
@@ -86,6 +93,7 @@ function Backup() {
   return (
     <Card className="space-y-2">
       <Title hi="बैकअप" en="Backup" />
+      <Action hi="CRP को भेजें (WhatsApp)" en="Send to the CRP (WhatsApp)" icon={Send} tone="navy" className="w-full" onClick={() => void send()} />
       <div className="grid grid-cols-2 gap-2">
         <Action hi="सहेजें" en="Export" icon={Download} onClick={download} />
         <Action hi="वापस लाएँ" en="Import" icon={Upload} onClick={() => file.current?.click()} />

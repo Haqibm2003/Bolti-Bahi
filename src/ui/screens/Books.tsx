@@ -1,4 +1,4 @@
-import { CircleCheck, CircleX, Printer, Share2, Volume2 } from 'lucide-react'
+import { CircleCheck, CircleX, FileSpreadsheet, Printer, Share2, ShieldAlert, ShieldCheck, Volume2 } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
 import type { LedgerState, Member } from '../../contracts'
 import { bankSummary } from '../../domain/bankSummary'
@@ -6,9 +6,13 @@ import { monthEn, monthHi, num, rupees, todayISO } from '../../domain/format'
 import { cashBook, joinLines, linesToSay, loanLedger, minutes, savingsLedger, shareText } from '../../domain/reports'
 import { grading, gradingMonths, latestGradedMonth } from '../../domain/grading'
 import { termsText } from '../../domain/loans'
+import { lokosFileName, lokosSheet } from '../../domain/lokos'
+import { checkSeals, sealSummary } from '../../domain/seal'
 import { say, toLines, type ReportLines } from '../../domain/reportParts'
+import { downloadText } from '../files'
 import { Action, Card, Stat, T } from '../parts'
 import { useApp } from '../store'
+import { BAND_TONE } from '../tones'
 import { Table } from '../Table'
 
 interface Report {
@@ -32,14 +36,27 @@ function Lines({ lines }: { lines: ReportLines }) {
 }
 
 function minutesReport(ledger: LedgerState): Report {
-  const all = [...ledger.meetings].reverse().map((m) => ({ id: m.id, lines: minutes(ledger, m.id) }))
+  const seals = checkSeals(ledger)
+  const all = [...ledger.meetings].reverse().map((m) => ({ id: m.id, lines: minutes(ledger, m.id, seals) }))
+  const Icon = seals.ok ? ShieldCheck : ShieldAlert
   return {
     lines: joinLines(...all.map((m) => m.lines)),
-    body: all.map((m) => (
-      <Card key={m.id} className="mb-3">
-        <Lines lines={m.lines} />
-      </Card>
-    )),
+    body: (
+      <>
+        <p
+          role={seals.ok ? undefined : 'alert'}
+          className={`mb-3 flex items-start gap-2 rounded-2xl px-3 py-2 leading-snug font-semibold ${seals.ok ? 'bg-ok-soft text-ok' : 'bg-bad-soft text-bad'}`}
+        >
+          <Icon aria-hidden className="mt-0.5 size-6 shrink-0" />
+          <T {...sealSummary(seals)} />
+        </p>
+        {all.map((m) => (
+          <Card key={m.id} className={`mb-3 ${seals.states.get(m.id) === 'broken' ? 'border-2 border-bad' : ''}`}>
+            <Lines lines={m.lines} />
+          </Card>
+        ))}
+      </>
+    ),
   }
 }
 
@@ -183,14 +200,6 @@ function bankReport(ledger: LedgerState): Report {
   }
 }
 
-const BAND_TONE: Record<string, string> = {
-  'A+': 'bg-ok text-white',
-  A: 'bg-ok text-white',
-  'B+': 'bg-gold text-navy',
-  B: 'bg-bad-soft text-bad',
-  C: 'bg-bad text-white',
-}
-
 interface MonthChoice {
   month: string | null
   setMonth: (month: string) => void
@@ -273,6 +282,13 @@ function gradingReport(ledger: LedgerState, { month, setMonth }: MonthChoice): R
             </p>
           ))}
         </div>
+        <Action
+          hi="LokOS के लिए शीट (CSV)"
+          en="Entry sheet for LokOS (CSV)"
+          icon={FileSpreadsheet}
+          className="no-print mt-3 w-full"
+          onClick={() => downloadText(lokosSheet([ledger], chosen).csv, lokosFileName(chosen, [ledger]), 'text/csv')}
+        />
       </>
     ),
   }

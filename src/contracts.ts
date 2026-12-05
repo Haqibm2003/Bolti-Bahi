@@ -89,6 +89,11 @@ export interface Meeting {
   closedAt: string | null
   /** True when the group closed despite a cash difference. */
   mismatchAccepted: boolean
+  /**
+   * Set when the meeting closes: a SHA-256 over the meeting and the seal before it (see `seal.ts`).
+   * Any later change to a closed meeting no longer matches. Absent on meetings closed before seals existed.
+   */
+  seal?: string
 }
 
 export interface LedgerState {
@@ -156,6 +161,17 @@ export interface GroupSummary {
 }
 
 export type GroupForm = 'edit' | 'new'
+
+/** What happened to one backup file the CRP added. */
+export interface BackupResult {
+  file: string
+  /** The group named in the file, when it could be read. */
+  group: Say | null
+  /** True when this phone took the file. */
+  taken: boolean
+  /** What happened, or why nothing changed. */
+  message: Say
+}
 
 export interface MeetingTotals {
   savings: number
@@ -233,7 +249,7 @@ export interface Say {
 
 export type Earcon = 'listen' | 'saved' | 'error' | 'start' | 'close' | 'warn'
 
-export type View = 'home' | 'meeting' | 'books' | 'passbook' | 'settings' | 'group' | 'groups'
+export type View = 'home' | 'meeting' | 'books' | 'passbook' | 'settings' | 'group' | 'groups' | 'federation'
 
 export type DraftKind = 'entry' | 'loan' | 'absent'
 
@@ -459,8 +475,15 @@ export interface AppApi {
   editGroup: (form: GroupForm) => void
   /** Saves the group screen: edits the open group, or adds the new one and opens it. */
   saveGroup: (form: GroupForm, draft: GroupDraft) => { ok: true } | { ok: false; problems: Problem[] }
-  /** Opens another group's books; the open group stays on this phone. */
-  openGroup: (groupId: string) => void
+  /** Opens another group's books on `view` (home by default); the open group stays on this phone. */
+  openGroup: (groupId: string, view?: View) => void
+  /** Every group's books on this phone, the open group first: for the dashboard and the LokOS sheet. */
+  allBooks: () => LedgerState[]
+  /**
+   * Takes backups sent by bookkeepers (on WhatsApp, say). A new group is added; a known group takes
+   * only new closed meetings on top of the ones this phone has. Older or differing copies change nothing.
+   */
+  collectBackups: (files: { name: string; text: string }[]) => BackupResult[]
   /** Listens once for a name field; null when nothing usable was heard. */
   dictate: () => Promise<string | null>
 

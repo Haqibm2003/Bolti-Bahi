@@ -5,6 +5,7 @@
  */
 import type { Entry, LedgerState, Meeting, MeetingTotals, MemberBalance, MemberId } from '../contracts'
 import { loanAccount } from './loans'
+import { sealForClosing } from './seal'
 
 export class LedgerError extends Error {}
 
@@ -157,5 +158,8 @@ export function removeEntry(state: LedgerState, memberId: MemberId): LedgerState
 
 export function closeMeeting(state: LedgerState, countedCash: number, mismatchAccepted: boolean, now: string): LedgerState {
   if (!isValidAmount(countedCash)) throw new LedgerError(`Invalid amount ${countedCash}`)
-  return withOpenMeeting(state, (m) => ({ ...m, status: 'closed', countedCash, closedAt: now, mismatchAccepted }))
+  return withOpenMeeting(state, (m) => {
+    const closed: Meeting = { ...m, status: 'closed', countedCash, closedAt: now, mismatchAccepted }
+    return { ...closed, seal: sealForClosing(state, closed) }
+  })
 }

@@ -1,5 +1,5 @@
 /** Every group kept on this phone: a bookkeeper or CRP often serves several. Tap one to open its books. */
-import { CircleCheck, ChevronRight, Plus } from 'lucide-react'
+import { CircleCheck, ChevronRight, LayoutDashboard, Plus } from 'lucide-react'
 import type { GroupSummary } from '../../contracts'
 import { dateEn, dateHi } from '../../domain/format'
 import { Action, T, Title } from '../parts'
@@ -16,6 +16,14 @@ export function Groups() {
   return (
     <div className="space-y-4">
       <Title hi="इस फ़ोन पर समूह" en="Groups on this phone" />
+      <Action
+        hi="सभी समूहों का हाल"
+        en="All groups at a glance"
+        icon={LayoutDashboard}
+        tone="gold"
+        className="w-full"
+        onClick={() => setView('federation')}
+      />
       <ul className="space-y-2">
         {groups.map((g, i) => {
           const isOpen = i === 0

@@ -4,6 +4,7 @@
  */
 import type {
   AppApi,
+  BackupResult,
   Draft,
   EngineInput,
   GroupSummary,
@@ -17,7 +18,9 @@ import type {
 } from '../contracts'
 import { num, todayISO } from '../domain/format'
 import { applyDraft, cleanName, createGroup, isPristineSample, summarize } from '../domain/group'
+import { say } from '../domain/reportParts'
 import { createSeed } from '../domain/seed'
+import { closedPart, compareBooks, outcomeText, takesFile } from '../domain/sync'
 import {
   exportLedger,
   importLedger,
@@ -221,6 +224,51 @@ export class AppStore {
     this.#open(next, { ...patch, groups: this.#groupList(next, shelf), storageNotice: stored ? null : 'unsaved' })
   }
 
+  /** See `AppApi.collectBackups`. The shelf is stored once, after every file has been looked at. */
+  #collect(files: readonly { name: string; text: string }[]): BackupResult[] {
+    this.actions.exitPractice()
+    const results: BackupResult[] = []
+    let shelfChanged = false
+    for (const { name, text } of files) {
+      const read = importLedger(text)
+      if (!read.ok) {
+        results.push({
+          file: name,
+          group: null,
+          taken: false,
+          message: say('यह बोलती बही का बैकअप नहीं है, या फ़ाइल खराब है। कुछ नहीं बदला।', `Not a Bolti Bahi backup, or damaged: ${read.error}`),
+        })
+        continue
+      }
+      const incoming = closedPart(read.state)
+      const open = this.#state.ledger
+      const isOpen = open.group.id === incoming.group.id
+      const outcome = compareBooks(isOpen ? open : this.#shelf.find((s) => s.group.id === incoming.group.id), incoming)
+      const taken = takesFile(outcome)
+      if (taken && isOpen) {
+        this.#open(incoming, { view: this.#state.view })
+        this.#save()
+      } else if (taken) {
+        this.#shelf = [...this.#shelf.filter((s) => s.group.id !== incoming.group.id), incoming]
+        shelfChanged = true
+      }
+      results.push({ file: name, group: say(incoming.group.name, incoming.group.nameLatin), taken, message: outcomeText(outcome) })
+    }
+    if (shelfChanged) {
+      const [first] = this.#shelf
+      // A CRP's phone starts on the untouched sample: the first real group takes its place.
+      if (isPristineSample(this.#state.ledger) && first) {
+        this.#switchTo(first, { view: this.#state.view })
+      } else {
+        const stored = saveShelf(this.#shelf, this.#storage)
+        this.#update({ groups: this.#groupList(this.#state.ledger), storageNotice: stored ? this.#state.storageNotice : 'unsaved' })
+      }
+    } else {
+      this.#update({ groups: this.#groupList(this.#state.ledger) })
+    }
+    return results
+  }
+
   async #playDemo(): Promise<void> {
     const id = ++this.#demoId
     this.#realLedger ??= this.#state.ledger
@@ -309,12 +357,14 @@ export class AppStore {
         }
         return { ok: true }
       },
-      openGroup: (groupId) => {
+      openGroup: (groupId, view = 'home') => {
         this.actions.exitPractice()
         const next = this.#shelf.find((s) => s.group.id === groupId)
-        if (next) this.#switchTo(next, { view: 'home' })
-        else this.#update({ view: 'home' })
+        if (next) this.#switchTo(next, { view })
+        else this.#update({ view })
       },
+      allBooks: () => [this.#realLedger ?? this.#state.ledger, ...this.#shelf],
+      collectBackups: (files) => this.#collect(files),
       dictate: async () => {
         this.#stopDemo()
         this.#turn++

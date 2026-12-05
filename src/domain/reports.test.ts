@@ -14,8 +14,12 @@ import {
   shareText,
 } from './reports'
 import { extra, fifth, gappy, live, seed, uncounted } from './testLedgers'
+import { sealCode } from './seal'
 
 const sum = (values: number[]) => values.reduce((a, b) => a + b, 0)
+
+/** The short seal code of meeting `n`. */
+const code = (state: LedgerState, n: number) => sealCode(state.meetings[n - 1].seal ?? '')
 
 describe('minutes', () => {
   it('records a meeting with an absent member, an instalment, a loan and a short count', () => {
@@ -29,6 +33,7 @@ describe('minutes', () => {
         'समूह की मंज़ूरी से रेखा देवी को ₹5,000 का कर्ज़ दिया गया।',
         'पेटी: शुरू में ₹4,200, होने चाहिए ₹800, गिने गए ₹700 — ₹100 कम।',
         'अंतर दर्ज करके बैठक बंद की गई।',
+        `मुहर: ${code(fifth, 5)}`,
       ],
       en: [
         'Lakshmi Swayam Sahayata Samooh, Madhubani',
@@ -39,6 +44,7 @@ describe('minutes', () => {
         "With the group's approval, Rekha Devi was given a loan of ₹5,000.",
         'Cash box: opening ₹4,200, expected ₹800, counted ₹700 — ₹100 short.',
         'Closed with the difference noted.',
+        `Seal: ${code(fifth, 5)}`,
       ],
     })
   })
@@ -53,6 +59,7 @@ describe('minutes', () => {
         'किस्त: कमला देवी ₹500 (ब्याज ₹24)।',
         'समूह की मंज़ूरी से सविता देवी को ₹4,000 का कर्ज़ दिया गया।',
         'पेटी: शुरू में ₹6,500, होने चाहिए ₹4,200, गिने गए ₹4,200 — हिसाब मिल गया।',
+        `मुहर: ${code(seed, 4)}`,
       ],
       en: [
         'Lakshmi Swayam Sahayata Samooh, Madhubani',
@@ -62,6 +69,7 @@ describe('minutes', () => {
         'Instalments: Kamla Devi ₹500 (interest ₹24).',
         "With the group's approval, Savita Devi was given a loan of ₹4,000.",
         'Cash box: opening ₹6,500, expected ₹4,200, counted ₹4,200 — accounts match.',
+        `Seal: ${code(seed, 4)}`,
       ],
     })
     expect(minutes(seed, 'seed-meeting-1').hi[5]).toBe('नया कर्ज़: कोई नहीं।')
@@ -94,13 +102,15 @@ describe('minutes', () => {
   })
 
   it('notes extra cash, and a count that was never recorded', () => {
-    expect(minutes(extra, 't-2026-11-29').hi.slice(-2)).toEqual([
+    expect(minutes(extra, 't-2026-11-29').hi.slice(-3, -1)).toEqual([
       'पेटी: शुरू में ₹4,200, होने चाहिए ₹5,400, गिने गए ₹5,600 — ₹200 ज़्यादा।',
       'अंतर दर्ज करके बैठक बंद की गई।',
     ])
-    expect(minutes(extra, 't-2026-11-29').en.at(-2)).toBe('Cash box: opening ₹4,200, expected ₹5,400, counted ₹5,600 — ₹200 extra.')
-    expect(minutes(uncounted, 'seed-meeting-4').hi.at(-1)).toBe('पेटी: शुरू में ₹6,500, होने चाहिए ₹4,200 — गिनती दर्ज नहीं।')
-    expect(minutes(uncounted, 'seed-meeting-4').en.at(-1)).toBe('Cash box: opening ₹6,500, expected ₹4,200 — count not recorded.')
+    expect(minutes(extra, 't-2026-11-29').en.at(-3)).toBe('Cash box: opening ₹4,200, expected ₹5,400, counted ₹5,600 — ₹200 extra.')
+    expect(minutes(uncounted, 'seed-meeting-4').hi.at(-2)).toBe('पेटी: शुरू में ₹6,500, होने चाहिए ₹4,200 — गिनती दर्ज नहीं।')
+    expect(minutes(uncounted, 'seed-meeting-4').en.at(-2)).toBe('Cash box: opening ₹6,500, expected ₹4,200 — count not recorded.')
+    // Clearing the count after the meeting closed is exactly what the seal is for.
+    expect(minutes(uncounted, 'seed-meeting-4').en.at(-1)).toBe(`Seal ${code(seed, 4)} broken: this meeting was changed after it closed`)
   })
 
   it('is empty for an unknown meeting', () => {

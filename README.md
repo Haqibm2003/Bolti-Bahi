@@ -80,6 +80,13 @@ The app never stores audio. Only confirmed entries are saved, on the device, wit
 - **The loan ledger** shows each loan's principal repaid, interest paid and interest due; the bank summary adds the group's interest earnings; the minutes show the interest in every instalment.
 - **The monthly grading sheet** (बही → ग्रेडिंग) follows the state's DAY-NRLM SHG grading format: regular meetings, attendance, savings, books updated, and principal and interest repaid against what fell due, out of 100, graded A+ to C. Bank and federation loans are not kept in the app, so their two indicators are left out and the member-repayment indicators carry 30 marks each, the weights the state sheet gives for that case. Cadres still fill this sheet by hand in many places; here it comes straight from the meetings.
 
+## For the CRP: many groups, sealed books, LokOS
+
+- **Every closed meeting is sealed.** Closing a meeting stores a SHA-256 of everything recorded in it plus the seal of the meeting before, so the books form a chain back to the paper-book opening. Change a closed meeting later and the minutes say which one: "मुहर टूटी: बैठक 3 बंद होने के बाद बदली गई". Each meeting's minutes end with its short seal code ("मुहर: 3F9A-0C21"), so the copy shared on WhatsApp that day is an outside witness. Nothing is blocked; the break is shown.
+- **Backups travel on WhatsApp.** सेटिंग → "CRP को भेजें" opens the share sheet with the backup attached and a message naming the group, the meetings and the newest seal. On the CRP's phone, "बही जोड़ें" takes several files at once. A new group is added; a known group takes only new closed meetings on top of the ones the phone has. An older copy, a copy that differs at a closed meeting, or a file arriving while a meeting is open on the phone changes nothing, and the screen says why. No server: closed meetings only ever grow.
+- **All groups at a glance** (समूह → "सभी समूहों का हाल", or सेटिंग): each group's grade for the month, savings, loans out, overdue instalments, and alerts (grade C or B, overdue loans, no meeting for longer than the schedule allows, a meeting left open, cash short or extra at the last count, a broken seal), the groups needing a visit first. Share the summary, or open a group's books with a tap. "नमूना देखें" shows five practice groups without touching any books.
+- **LokOS entry sheet (CSV):** one row per member per closed meeting in a month, with attendance, compulsory and voluntary savings, principal and interest repaid, loan given, what is left after the meeting, and the seal, for one group (ग्रेडिंग tab) or every group (dashboard). It is a sheet to copy from, not an official LokOS import; UTF-8 with a byte-order mark so Excel shows the Hindi names, and names that look like formulas are made safe.
+
 ## How it is built
 
 ```
@@ -109,7 +116,7 @@ docs/SPEC.md        the behaviour spec the code and tests follow
 
 ## Tests
 
-`npm test` runs 390 tests: every module, whole meetings through the real parser and engine with exact Hindi lines and cash maths, a meeting run by touch alone in a simulated browser, and 6,000 random turns that must never crash, overpay a loan, or leave books that cannot be saved and reloaded. CI (`.github/workflows/ci.yml`) runs lint, tests and the build, then starts the Docker image and checks that port 3000 serves the app.
+`npm test` runs 424 tests: every module, whole meetings through the real parser and engine with exact Hindi lines and cash maths, a meeting run by touch alone in a simulated browser, and 6,000 random turns that must never crash, overpay a loan, or leave books that cannot be saved and reloaded. CI (`.github/workflows/ci.yml`) runs lint, tests and the build, then starts the Docker image and checks that port 3000 serves the app.
 
 ## License
 

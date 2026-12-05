@@ -288,10 +288,11 @@ function decodeMeetings(items: unknown[], group: Group): Meeting[] {
 }
 
 /** An open meeting cannot already carry the results of closing it. */
-function checkUnfinished({ countedCash, closedAt, mismatchAccepted }: Meeting, path: string): void {
+function checkUnfinished({ countedCash, closedAt, mismatchAccepted, seal }: Meeting, path: string): void {
   if (countedCash !== null) fail(`${path}.countedCash`, `must be null while the meeting is open (found ${countedCash})`)
   if (closedAt !== null) fail(`${path}.closedAt`, `must be null while the meeting is open (found ${shown(closedAt)})`)
   if (mismatchAccepted) fail(`${path}.mismatchAccepted`, 'must be false while the meeting is open')
+  if (seal !== undefined) fail(`${path}.seal`, 'must be absent while the meeting is open')
 }
 
 /** Nobody can pay back more than she owes (loan and interest), counting a loan given in the same meeting. */
@@ -324,7 +325,12 @@ function decodeMeeting(m: Fields, path: string, number: number, memberIds: Reado
   const countedCash = m.countedCash === null ? null : amount(m.countedCash, `${path}.countedCash`)
   const closedAt = m.closedAt === null ? null : timestamp(m.closedAt, `${path}.closedAt`)
   const mismatchAccepted = bool(m.mismatchAccepted, `${path}.mismatchAccepted`)
-  return { id, number, date, status, openingCash, loanTerms, entries, countedCash, closedAt, mismatchAccepted }
+  // A seal that does not match is kept and shown as broken; only its form is checked here.
+  if (m.seal !== undefined && (typeof m.seal !== 'string' || !/^[0-9a-f]{64}$/.test(m.seal))) {
+    fail(`${path}.seal`, `must be 64 lowercase hex digits (found ${shown(m.seal)})`)
+  }
+  const seal = m.seal as string | undefined
+  return { id, number, date, status, openingCash, loanTerms, entries, countedCash, closedAt, mismatchAccepted, ...(seal ? { seal } : {}) }
 }
 
 function decodeEntry(value: unknown, path: string, memberIds: ReadonlySet<MemberId>): Entry {
