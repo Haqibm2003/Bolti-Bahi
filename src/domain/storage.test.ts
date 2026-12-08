@@ -156,16 +156,17 @@ describe('ledger persistence', () => {
 
 describe('settings persistence', () => {
   it('uses the defaults until something is saved', () => {
-    expect(loadSettings(memoryStorage().storage)).toEqual({ captionsEn: true, speechRate: 1, handsFree: false, forceKeypad: false })
+    expect(loadSettings(memoryStorage().storage)).toEqual({ language: null, captionsEn: true, speechRate: 1, handsFree: false, forceKeypad: false, speechServer: '' })
     expect(loadSettings(null)).toEqual(DEFAULT_SETTINGS)
     expect(Object.isFrozen(DEFAULT_SETTINGS)).toBe(true)
   })
 
   it('round-trips saved settings', () => {
     const { storage } = memoryStorage()
-    const settings = { captionsEn: false, speechRate: 0.9, handsFree: true, forceKeypad: true }
+    const settings = { language: 'ta' as const, captionsEn: false, speechRate: 0.9, handsFree: true, forceKeypad: true, speechServer: 'http://192.168.1.20:8765' }
     expect(saveSettings(settings, storage)).toBe(true)
     expect(loadSettings(storage)).toEqual(settings)
+    expect(loadSettings(memoryStorage({ [STORAGE_KEYS.settings]: '{"language":"fr"}' }).storage).language).toBeNull()
   })
 
   it('repairs corrupt or partial settings field by field', () => {
@@ -173,6 +174,13 @@ describe('settings persistence', () => {
     expect(loadSettings(corrupt.storage)).toEqual(DEFAULT_SETTINGS)
     const partial = memoryStorage({ [STORAGE_KEYS.settings]: '{"handsFree":true,"captionsEn":"yes","speechRate":"fast"}' })
     expect(loadSettings(partial.storage)).toEqual({ ...DEFAULT_SETTINGS, handsFree: true })
+  })
+
+  it('keeps only an http(s) speech server address, without a trailing slash', () => {
+    expect(normalizeSettings({ speechServer: ' http://localhost:8765/ ' }).speechServer).toBe('http://localhost:8765')
+    expect(normalizeSettings({ speechServer: 'https://asr.example.org/bolti' }).speechServer).toBe('https://asr.example.org/bolti')
+    expect(normalizeSettings({ speechServer: 'javascript:alert(1)' }).speechServer).toBe('')
+    expect(normalizeSettings({ speechServer: 42 }).speechServer).toBe('')
   })
 
   it('clamps the speech rate to 0.7–1.3', () => {

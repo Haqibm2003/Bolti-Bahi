@@ -31,7 +31,7 @@ export function MemberGrid({ selected, onPick }: { selected?: MemberId; onPick: 
             selected === m.id ? 'border-gold bg-gold-soft' : 'border-line bg-card'
           }`}
         >
-          <T hi={m.name.split(' ')[0]} en={m.nameLatin.split(' ')[0]} />
+          <T name hi={m.name.split(' ')[0]} en={m.nameLatin.split(' ')[0]} />
         </button>
       ))}
     </div>

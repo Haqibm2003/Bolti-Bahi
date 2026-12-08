@@ -1,6 +1,7 @@
 import { BookOpen, ChevronDown, House, MicOff, Settings as Gear, TriangleAlert, Users, VolumeX, WifiOff, type LucideIcon } from 'lucide-react'
 import { useEffect, useRef, type ReactNode } from 'react'
 import type { AppApi, View } from './contracts'
+import { LANG } from './i18n/langs'
 import type { AppStore } from './ui/appStore'
 import { ErrorBoundary } from './ui/ErrorBoundary'
 import { Action, T } from './ui/parts'
@@ -9,6 +10,7 @@ import { Federation } from './ui/screens/Federation'
 import { GroupScreen } from './ui/screens/Group'
 import { Groups } from './ui/screens/Groups'
 import { Home } from './ui/screens/Home'
+import { LanguagePicker } from './ui/screens/Language'
 import { Meeting } from './ui/screens/Meeting'
 import { Passbook } from './ui/screens/Passbook'
 import { Settings } from './ui/screens/Settings'
@@ -76,7 +78,8 @@ function voiceNotice({ voice, settings }: AppApi): Notice | null {
     }
   }
   if (!hasHindiVoice) {
-    return { icon: VolumeX, hi: 'हिंदी आवाज़ नहीं मिली: जवाब लिखकर दिखेंगे', en: 'No Hindi voice on this device: replies appear as text.' }
+    const language = LANG[settings.language ?? 'hi'].english
+    return { icon: VolumeX, hi: 'हिंदी आवाज़ नहीं मिली: जवाब लिखकर दिखेंगे', en: `No ${language} voice on this device: replies appear as text.` }
   }
   return null
 }
@@ -127,6 +130,12 @@ function Banners() {
   )
 }
 
+/** The app, once a language is chosen. */
+function Root() {
+  const { settings } = useApp()
+  return settings.language === null ? <LanguagePicker /> : <Shell />
+}
+
 function Shell() {
   const { ledger, view, setView, passbookMemberId, card, engine } = useApp()
   const { group } = ledger
@@ -151,9 +160,10 @@ function Shell() {
             hi={[group.name, group.village].filter(Boolean).join(', ')}
             en={[group.nameLatin, group.villageLatin].filter(Boolean).join(', ')}
             className="min-w-0"
+            name
           />
           <ChevronDown aria-hidden className="size-5 shrink-0" />
-          <span className="sr-only">समूह बदलें (switch group)</span>
+          <T hi="समूह बदलें" en="Switch group" className="sr-only" />
         </button>
       </header>
       <Banners />
@@ -175,7 +185,7 @@ function Shell() {
               }`}
             >
               <Icon aria-hidden className="size-6" />
-              <T hi={hi} en={en} />
+              <T hi={hi} en={en} className="max-w-full px-0.5 text-center [overflow-wrap:anywhere]" />
             </button>
           )
         })}
@@ -189,7 +199,7 @@ export default function App({ store }: { store?: AppStore }) {
   return (
     <ErrorBoundary>
       <AppProvider store={store}>
-        <Shell />
+        <Root />
       </AppProvider>
     </ErrorBoundary>
   )

@@ -7,7 +7,10 @@ export function normalize(text: string): string {
     .normalize('NFC')
     .toLowerCase()
     .replace(/[​-‍﻿]/g, '')
-    .replace(/[०-९]/g, (d) => String(d.charCodeAt(0) - 0x0966))
+    // Digits of every Indian script (०-९, ௦-௯, ౦-౯, ൦-൯ …) sit at 0x66 in their block.
+    .replace(/[०-९০-৯੦-੯૦-૯୦-୯௦-௯౦-౯೦-೯൦-൯]/g, (d) =>
+      String((d.charCodeAt(0) & 0x7f) - 0x66),
+    )
     .replace(/(\d),(?=\d)/g, '$1')
     .replace(/(\d)([^\d\s.])/g, '$1 $2')
     .replace(/([^\d\s.])(\d)/g, '$1 $2')

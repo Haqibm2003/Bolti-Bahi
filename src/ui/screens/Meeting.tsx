@@ -3,6 +3,7 @@ import { useEffect, useRef } from 'react'
 import type { CardView, Member, Meeting as MeetingType } from '../../contracts'
 import { dateEn, dateHi, num, rupees } from '../../domain/format'
 import { entryFor, expectedCash, meetingTotals, openMeeting } from '../../domain/ledger'
+import { shownName } from '../../i18n/translate'
 import { Action, Card, Stat, T, Title } from '../parts'
 import { useApp } from '../store'
 import { StartActions } from './Home'
@@ -15,7 +16,8 @@ const CIRCLE = {
 } as const
 
 function MemberCircle({ member, meeting }: { member: Member; meeting: MeetingType }) {
-  const { card, openPassbook } = useApp()
+  const { card, openPassbook, settings } = useApp()
+  const shown = shownName({ hi: member.name, en: member.nameLatin }, settings.language ?? 'hi').text
   const entry = entryFor(meeting, member.id)
   const pending = card?.status === 'pending' && card.memberId === member.id
   const { look, hi, icon: Icon } = CIRCLE[pending ? 'pending' : !entry ? 'waiting' : entry.present ? 'recorded' : 'absent']
@@ -23,13 +25,13 @@ function MemberCircle({ member, meeting }: { member: Member; meeting: MeetingTyp
     <button
       type="button"
       onClick={() => openPassbook(member.id)}
-      aria-label={`${member.name}: ${hi}`}
+      aria-label={`${shown}: ${hi}`}
       className="flex min-h-14 flex-col items-center text-xs leading-tight font-semibold"
     >
       <span className={`relative flex size-11 items-center justify-center rounded-full text-lg font-bold ${look}`}>
-        {Icon ? <Icon aria-hidden className="size-6" /> : [...new Intl.Segmenter('hi').segment(member.name)][0].segment}
+        {Icon ? <Icon aria-hidden className="size-6" /> : [...new Intl.Segmenter().segment(shown)][0]?.segment}
       </span>
-      <span className="mt-0.5">{member.name.split(' ')[0]}</span>
+      <span className="mt-0.5">{shown.split(' ')[0]}</span>
     </button>
   )
 }
@@ -48,7 +50,7 @@ function EntryCard({ card }: { card: CardView }) {
   return (
     <section className={`rounded-2xl border-2 p-4 ${look}`}>
       <div className="flex items-start justify-between gap-2">
-        <T hi={member.name} en={member.nameLatin} className="text-2xl leading-tight font-bold" />
+        <T name hi={member.name} en={member.nameLatin} className="text-2xl leading-tight font-bold" />
         <span className="flex items-center gap-1 text-right text-sm leading-tight font-semibold">
           <T hi={hi} en={en} />
           <Icon aria-hidden className="size-6 shrink-0" />

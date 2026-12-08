@@ -16,7 +16,7 @@ export function Passbook() {
       {book && (
         <>
           <Card>
-            <T hi={book.member.name} en={book.member.nameLatin} className="text-3xl leading-tight font-bold text-navy" />
+            <T name hi={book.member.name} en={book.member.nameLatin} className="text-3xl leading-tight font-bold text-navy" />
             <div className="my-3 grid grid-cols-2 gap-3">
               <Stat big hi="कुल बचत" en="Total savings" value={rupees(book.savings)} />
               <Stat big hi="कर्ज़ बाकी" en="Loan left" value={rupees(book.loan)} />

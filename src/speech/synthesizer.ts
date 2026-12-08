@@ -1,7 +1,7 @@
 import { attempt, delay, isOnline, synthesisApi } from './env'
 import type { SpeechEnv, SynthesisApi, UtteranceLike, VoiceLike } from './env'
 
-const SYNTHESIS_LANG = 'hi-IN'
+const DEFAULT_LANG = 'hi-IN'
 /** Chrome cuts long utterances short (about 15 s with network voices), so sentences are chunked. */
 const MAX_UTTERANCE_CHARS = 160
 const VOICES_TIMEOUT_MS = 1500
@@ -13,8 +13,10 @@ const WATCHDOG_MS_PER_CHAR = 120
 const MIN_RATE = 0.5
 const MAX_RATE = 2
 
-const HINDI = /^hi(?:[-_]|$)/i
-const HINDI_INDIA = /^hi[-_]in$/i
+/** "hi-IN" → matches hi, hi-IN, hi_IN; the exact region scores higher. */
+const languageOf = (locale: string): string => locale.split(/[-_]/)[0].toLowerCase()
+const sameLanguage = (voiceLang: string, locale: string): boolean => languageOf(voiceLang) === languageOf(locale)
+const sameLocale = (voiceLang: string, locale: string): boolean => voiceLang.replace('_', '-').toLowerCase() === locale.toLowerCase()
 /** Voice names in order of preference; a voice scores the weights of every name it contains. */
 const PREFERRED_NAMES = ['google', 'microsoft', 'swara', 'kalpana', 'hemant', 'lekha']
 /** A break after । ॥ ? ! or after a full stop that is not a decimal point. */
@@ -24,14 +26,15 @@ const CLAUSE_MARKS = [',', ';', ':', '—']
 
 export interface Synthesizer {
   /**
-   * Speaks Hindi text, one utterance per sentence. Resolves when the last sentence ends, on an
-   * engine error, when cancelled or superseded by a newer speak(), and at once when there is no
-   * Hindi voice. Never rejects.
+   * Speaks text in `lang` (Hindi, hi-IN, by default), one utterance per sentence. Resolves when the
+   * last sentence ends, on an engine error, when cancelled or superseded by a newer speak(), and at
+   * once when there is no voice for the language. Never rejects.
    */
-  speak(text: string, rate?: number): Promise<void>
+  speak(text: string, rate?: number, lang?: string): Promise<void>
   /** Stops speaking now; a pending speak() resolves. */
   cancel(): void
-  hasHindiVoice(): boolean
+  /** A voice for `lang` (Hindi by default). */
+  hasHindiVoice(lang?: string): boolean
   /** Resolves once the voice list has loaded (`voiceschanged`), or after 1.5 s at most. */
   ready(): Promise<void>
   /** Calls back whenever the voice list changes (voices often load late). Returns the unsubscribe. */
@@ -85,34 +88,34 @@ export function createSynthesizer(env: SpeechEnv = globalThis): Synthesizer {
     return voicesWait
   }
 
-  function speak(text: string, rate = 1): Promise<void> {
-    return speakSentences(text, rate).catch(() => undefined)
+  function speak(text: string, rate = 1, lang = DEFAULT_LANG): Promise<void> {
+    return speakSentences(text, rate, lang).catch(() => undefined)
   }
 
-  async function speakSentences(text: string, rate: number): Promise<void> {
+  async function speakSentences(text: string, rate: number, lang: string): Promise<void> {
     const interrupted = interrupt()
     const mine = generation
     const sentences = splitSentences(text)
     if (!api || sentences.length === 0) return
     await ready()
-    const voice = pickHindiVoice(voices(), !isOnline(env))
+    const voice = pickVoice(voices(), lang, !isOnline(env))
     if (!voice) return
     if (interrupted) await delay(CANCEL_SETTLE_MS)
     const safeRate = clampRate(rate)
     for (const sentence of sentences) {
       if (mine !== generation) return
-      const completed = await utter(api, sentence, voice, safeRate)
+      const completed = await utter(api, sentence, voice, safeRate, lang)
       if (!completed) return
     }
   }
 
   /** Speaks one utterance; resolves true when it ended normally, false on error, cancel or watchdog. */
-  function utter({ synth, Utterance }: SynthesisApi, text: string, voice: VoiceLike, rate: number): Promise<boolean> {
+  function utter({ synth, Utterance }: SynthesisApi, text: string, voice: VoiceLike, rate: number, lang: string): Promise<boolean> {
     return new Promise((resolve) => {
       let utterance: UtteranceLike
       try {
         utterance = new Utterance(text)
-        utterance.lang = SYNTHESIS_LANG
+        utterance.lang = lang
         utterance.voice = voice
         utterance.rate = rate
       } catch {
@@ -147,7 +150,7 @@ export function createSynthesizer(env: SpeechEnv = globalThis): Synthesizer {
     cancel() {
       interrupt()
     },
-    hasHindiVoice: () => pickHindiVoice(voices()) !== null,
+    hasHindiVoice: (lang = DEFAULT_LANG) => pickVoice(voices(), lang) !== null,
     ready,
     onVoicesChanged(listener) {
       if (!api) return () => {}
@@ -175,10 +178,15 @@ export function splitSentences(text: string, maxChars = MAX_UTTERANCE_CHARS): st
  * Hemant, Apple's Lekha); with `preferLocal` (offline) on-device voices beat network ones.
  */
 export function pickHindiVoice(voices: readonly VoiceLike[], preferLocal = false): VoiceLike | null {
+  return pickVoice(voices, DEFAULT_LANG, preferLocal)
+}
+
+/** The best voice for a language (any region of it, the exact one preferred), or null. */
+export function pickVoice(voices: readonly VoiceLike[], locale: string, preferLocal = false): VoiceLike | null {
   let best: VoiceLike | null = null
   let bestScore = -1
   for (const voice of voices) {
-    const score = HINDI.test(voice.lang) ? voiceScore(voice, preferLocal) : -1
+    const score = sameLanguage(voice.lang, locale) ? voiceScore(voice, locale, preferLocal) : -1
     if (score > bestScore) {
       best = voice
       bestScore = score
@@ -187,15 +195,15 @@ export function pickHindiVoice(voices: readonly VoiceLike[], preferLocal = false
   return best
 }
 
-/** Lexicographic: on-device when offline, then preferred names, then exact hi-IN, then the platform default. */
-function voiceScore(voice: VoiceLike, preferLocal: boolean): number {
+/** Lexicographic: on-device when offline, then preferred names, then the exact locale, then the platform default. */
+function voiceScore(voice: VoiceLike, locale: string, preferLocal: boolean): number {
   const name = voice.name.toLowerCase()
   const named = PREFERRED_NAMES.reduce(
     (sum, preferred, i) => (name.includes(preferred) ? sum + 2 ** (PREFERRED_NAMES.length - 1 - i) : sum),
     0,
   )
   const local = preferLocal && voice.localService ? 1024 : 0
-  return local + named * 4 + (HINDI_INDIA.test(voice.lang) ? 2 : 0) + (voice.default ? 1 : 0)
+  return local + named * 4 + (sameLocale(voice.lang, locale) ? 2 : 0) + (voice.default ? 1 : 0)
 }
 
 function chunk(sentence: string, max: number): string[] {

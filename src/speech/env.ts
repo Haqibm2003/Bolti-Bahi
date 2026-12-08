@@ -38,6 +38,10 @@ export interface RecognitionLike {
   maxAlternatives: number
   onaudiostart: Listener<unknown> | null
   onspeechstart: Listener<unknown> | null
+  /** Speech stopped; with sound start and end, these drive the "hearing you" state. */
+  onspeechend?: Listener<unknown> | null
+  onsoundstart?: Listener<unknown> | null
+  onsoundend?: Listener<unknown> | null
   onresult: Listener<RecognitionResultEventLike> | null
   onerror: Listener<RecognitionErrorEventLike> | null
   onend: Listener<unknown> | null

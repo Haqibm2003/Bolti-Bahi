@@ -1,4 +1,4 @@
-import { ChevronRight, CirclePlay, Landmark, PlayCircle, UserPlus } from 'lucide-react'
+import { ChevronRight, CirclePlay, Landmark, MessageCircleQuestion, PlayCircle, UserPlus } from 'lucide-react'
 import { dateEn, dateHi, rupees } from '../../domain/format'
 import { isSampleGroup } from '../../domain/group'
 import { closedMeetings, expectedCash, groupTotals, meetingTotals, memberBalance, openMeeting } from '../../domain/ledger'
@@ -62,6 +62,44 @@ function SampleNotice() {
   )
 }
 
+/** Questions the books can answer aloud (पूछिए); a tap asks it in Hindi, as if spoken. */
+const QUESTIONS: readonly { hi: string; en: string; open?: boolean }[] = [
+  { hi: 'पेटी में कितने रुपये हैं?', en: 'How much is in the box?' },
+  { hi: 'किसकी एंट्री बाकी है?', en: 'Who is still to record?', open: true },
+  { hi: 'सबसे ज़्यादा कर्ज़ किसका है?', en: 'Who owes the most?' },
+  { hi: 'कौन नहीं आया?', en: 'Who was absent?' },
+  { hi: 'कुल बचत कितनी है?', en: 'What are our total savings?' },
+  { hi: 'बैठक का हिसाब बताओ', en: "This meeting's totals" },
+]
+
+function AskBooks() {
+  const { submitText, ledger } = useApp()
+  const open = openMeeting(ledger) !== undefined
+  return (
+    <Card>
+      <div className="flex items-center gap-2">
+        <MessageCircleQuestion aria-hidden className="mb-2 size-6 text-navy" />
+        <Title hi="पूछिए" en="Ask the books" />
+      </div>
+      <p className="mb-3 text-base text-muted">
+        <T hi="माइक दबाकर अपना सवाल बोलिए, या नीचे से चुनिए।" en="Tap the mic and ask, or pick one below." />
+      </p>
+      <div className="flex flex-wrap gap-2">
+        {QUESTIONS.filter((q) => open || !q.open).map((q) => (
+          <button
+            key={q.hi}
+            type="button"
+            onClick={() => submitText(q.hi)}
+            className="min-h-12 rounded-full border-2 border-line bg-bg px-4 py-2 text-left text-base leading-tight font-semibold text-navy active:scale-[0.98]"
+          >
+            <T hi={q.hi} en={q.en} />
+          </button>
+        ))}
+      </div>
+    </Card>
+  )
+}
+
 export function Home() {
   const { ledger, openPassbook } = useApp()
   const totals = groupTotals(ledger)
@@ -81,6 +119,7 @@ export function Home() {
         )}
       </Card>
       <StartActions />
+      <AskBooks />
       <LastMeeting />
       <Card className="p-2">
         <div className="flex items-center gap-2 px-2 pt-2">
@@ -97,11 +136,11 @@ export function Home() {
                   onClick={() => openPassbook(m.id)}
                   className="flex min-h-14 w-full items-center gap-2 px-2 py-2 text-left"
                 >
-                  <T hi={m.name} en={m.nameLatin} className="flex-1 leading-tight font-bold" />
+                  <T name hi={m.name} en={m.nameLatin} className="flex-1 leading-tight font-bold" />
                   <span className="text-right text-base leading-tight tabular-nums">
                     <T hi={`बचत ${rupees(savings)}`} en="" />
-                    <span className={`block ${loan > 0 ? 'text-gold' : 'text-muted'}`}>कर्ज़ {rupees(loan)}</span>
-                    {interestDue > 0 && <span className="block text-sm text-bad">ब्याज {rupees(interestDue)} बाकी</span>}
+                    <T hi={`कर्ज़ ${rupees(loan)}`} en="" className={`block ${loan > 0 ? 'text-gold' : 'text-muted'}`} />
+                    {interestDue > 0 && <T hi={`ब्याज ${rupees(interestDue)} बाकी`} en="" className="block text-sm text-bad" />}
                   </span>
                   <ChevronRight aria-hidden className="size-5 text-muted" />
                 </button>

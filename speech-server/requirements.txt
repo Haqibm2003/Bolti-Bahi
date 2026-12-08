@@ -1,0 +1,6 @@
+fastapi>=0.115,<1
+uvicorn>=0.30,<1
+faster-whisper>=1.1,<2
+# For BOLTI_ENGINE=indicconformer only:
+# torch>=2.3
+# transformers>=4.44

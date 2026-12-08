@@ -185,6 +185,12 @@ export interface MeetingTotals {
 
 /* ───────────────────────────── Language understanding ───────────────────────────── */
 
+/**
+ * What the books can be asked (पूछिए): cash in the box, total savings, loans out (and who owes most),
+ * who was absent, who is still to record, this meeting's totals, the member count, or all of it.
+ */
+export type Question = 'cash' | 'savings' | 'loans' | 'absent' | 'pending' | 'meeting' | 'members' | 'summary' | 'how'
+
 /** The three money fields a member can speak about. */
 export type Slot = 'savings' | 'repayment' | 'loan'
 
@@ -227,6 +233,8 @@ export type Intent =
   | { type: 'member'; member: MemberMatch }
   /** "नया सदस्य सुनीता देवी": someone joins the group. */
   | { type: 'addMember'; name: string }
+  /** "पेटी में कितने रुपये हैं?": a question about the books, answered aloud. */
+  | { type: 'ask'; question: Question }
   | { type: 'unknown' }
 
 export interface ParseResult {
@@ -403,7 +411,15 @@ export type VoiceStatus = 'idle' | 'listening' | 'thinking' | 'speaking'
 
 /* ───────────────────────────── App (UI store) ───────────────────────────── */
 
+/**
+ * The language the app speaks, shows and listens in. Hindi is the full version; Marathi, Tamil,
+ * Telugu and Malayalam are beta (main screens, spoken lines, core commands and amounts).
+ */
+export type Lang = 'hi' | 'mr' | 'ta' | 'te' | 'ml' | 'en'
+
 export interface Settings {
+  /** Chosen on first launch; null until then. */
+  language: Lang | null
   /** Show English captions under the Hindi lines. */
   captionsEn: boolean
   /** Speech rate for the Hindi voice, 0.7–1.3. */
@@ -412,6 +428,8 @@ export interface Settings {
   handsFree: boolean
   /** Use the keypad form instead of the microphone. */
   forceKeypad: boolean
+  /** A self-hosted speech server (speech-server/) to listen through; '' for the browser's own. */
+  speechServer: string
 }
 
 export interface TranscriptLine {
@@ -433,8 +451,11 @@ export interface AppApi {
     status: VoiceStatus
     /** Live partial transcript while listening. */
     interim: string
+    /** While listening: the microphone hears sound or speech (else it is waiting for a voice). */
+    hearing: boolean
     caps: Capabilities
     lastError: RecognitionError | null
+    /** A voice for the chosen language (the name is historical: Hindi came first). */
     hasHindiVoice: boolean
   }
   /** Conversation so far in the open meeting, oldest first. */

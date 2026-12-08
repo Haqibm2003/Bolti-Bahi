@@ -1,4 +1,4 @@
-import { createContext, use, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react'
+import { createContext, use, useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react'
 import type { AppApi } from '../contracts'
 import { AppStore } from './appStore'
 
@@ -17,4 +17,11 @@ export function useApp(): AppApi {
   const state = useSyncExternalStore(store.subscribe, store.getSnapshot)
   const voice = useSyncExternalStore(store.voice.subscribe, store.voice.getSnapshot)
   return useMemo(() => ({ ...state, ...store.actions, voice }), [state, store, voice])
+}
+
+/** Calls back with the live microphone level (0–1) while listening, where the device allows it. Pass a stable callback. */
+// oxlint-disable-next-line react/only-export-components -- a hook on the same store
+export function useMicLevel(onLevel: (level: number) => void): void {
+  const store = use(StoreContext)
+  useEffect(() => store?.voice.onLevel(onLevel), [store, onLevel])
 }

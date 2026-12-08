@@ -2,7 +2,7 @@
  * Intent handling per engine mode (SPEC §5 transitions). cancel / repeat / help work in
  * every mode; anything else a mode does not expect is a failure that asks again.
  */
-import type { Draft, EngineMode, Intent, Member, MemberMatch, PendingAction, Slot } from '../contracts'
+import type { Draft, EngineMode, Intent, Member, MemberMatch, PendingAction, Question, Slot } from '../contracts'
 import { expectedCash, isValidAmount, openMeeting } from '../domain/ledger'
 import { askUndo, awaitCash, beginClose, checkCash, close, commit, start } from './commit'
 import {
@@ -24,6 +24,7 @@ import {
 } from './entries'
 import { proposeMember } from './members'
 import * as say from './messages'
+import { answerQuestion } from './questions'
 import { ordinalIn } from './ordinal'
 import {
   asksQuestion,
@@ -49,6 +50,8 @@ export function onIntent(t: Turn, intent: Intent): Reply {
       return repeat(t)
     case 'help':
       return help(t)
+    case 'ask':
+      return ask(t, intent.question)
   }
   const { mode } = t.engine
   switch (mode.kind) {
@@ -92,6 +95,15 @@ function help(t: Turn): Reply {
   return asksQuestion(mode)
     ? { mode, say: [say.help(), ...lastSay], failures: 'keep', keepLastSay: true }
     : { mode, say: [say.help()], failures: 'keep' }
+}
+
+/** A question about the books, answered in any mode; a pending question is asked again after it. */
+function ask(t: Turn, question: Question): Reply {
+  const { mode, lastSay } = t.engine
+  const answer = answerQuestion(t.ledger, question)
+  return asksQuestion(mode)
+    ? { mode, say: [...answer, ...lastSay], failures: 'keep', keepLastSay: true }
+    : { mode, say: answer, failures: 'keep' }
 }
 
 /* ───────────── idle and ready ───────────── */

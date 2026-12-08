@@ -145,6 +145,7 @@ describe('VoiceController', () => {
     expect(voice.getSnapshot()).toEqual({
       status: 'idle',
       interim: '',
+      hearing: false,
       caps: { secureContext: false, recognition: true, synthesis: false, online: false },
       lastError: null,
       hasHindiVoice: false,
@@ -444,5 +445,60 @@ describe('VoiceController', () => {
     await settle(SPEECH_TAIL_MS)
     await expect(speaking).resolves.toBeUndefined()
     expect(voice.status).toBe('idle')
+  })
+})
+
+describe('language', () => {
+  it('listens and speaks in the chosen language, falling back to English in its own voice', async () => {
+    const asked: ListenOptions[] = []
+    const recognizer = {
+      listen: (options: ListenOptions = {}) => {
+        asked.push(options)
+        options.onHearing?.(true)
+        return Promise.resolve<ListenOutcome>({ kind: 'silence' })
+      },
+      stop: () => {},
+    }
+    const said: [string, string | undefined][] = []
+    const synthesizer = {
+      speak: (text: string, _rate?: number, lang?: string) => {
+        said.push([text, lang])
+        return Promise.resolve()
+      },
+      cancel: () => {},
+      hasHindiVoice: (lang?: string) => lang === 'ta-IN',
+      ready: () => Promise.resolve(),
+      onVoicesChanged: () => () => {},
+    }
+    const voice = new VoiceController({ env: {}, recognizer, synthesizer, earcon: () => {} })
+    voice.setLanguage('ta')
+    expect(voice.getSnapshot().hasHindiVoice).toBe(true)
+    await voice.listen()
+    expect(asked[0].lang).toBe('ta-IN')
+    expect(voice.getSnapshot().hearing).toBe(false)
+    await voice.speak([
+      { hi: 'दर्ज हो गया।', en: 'Saved.' },
+      { hi: 'यह पंक्ति शब्दकोश में नहीं है', en: 'Not in the dictionary' },
+    ])
+    expect(said).toEqual([
+      ['பதிவு செய்யப்பட்டது.', 'ta-IN'],
+      ['Not in the dictionary', 'en-IN'],
+    ])
+  })
+})
+
+describe('speech server', () => {
+  it('listens through the server when one is set, even where the browser has no recogniser', () => {
+    const env = {
+      navigator: { onLine: false, mediaDevices: { getUserMedia: () => Promise.reject(new Error('no mic in tests')) } },
+      MediaRecorder: class {},
+      fetch: () => Promise.reject(new Error('offline')),
+    } as unknown as SpeechEnv
+    const voice = new VoiceController({ env, earcon: () => {} })
+    expect(voice.getSnapshot().caps).toMatchObject({ recognition: false, online: false })
+    voice.setSpeechServer('http://192.168.1.20:8765')
+    expect(voice.getSnapshot().caps).toMatchObject({ recognition: true, online: true })
+    voice.setSpeechServer('')
+    expect(voice.getSnapshot().caps).toMatchObject({ recognition: false, online: false })
   })
 })

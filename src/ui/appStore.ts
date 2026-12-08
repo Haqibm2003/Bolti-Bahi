@@ -110,6 +110,8 @@ export class AppStore {
       groupForm: 'edit',
       storageNotice: loaded.status === 'unavailable' ? 'unsaved' : loaded.status === 'unreadable' ? 'unreadable' : null,
     }
+    this.voice.setLanguage(this.#state.settings.language ?? 'hi')
+    this.voice.setSpeechServer(this.#state.settings.speechServer)
     this.actions = this.#createActions()
   }
 
@@ -329,6 +331,8 @@ export class AppStore {
       updateSettings: (patch: Partial<Settings>) => {
         const settings = normalizeSettings({ ...this.#state.settings, ...patch })
         saveSettings(settings, this.#storage)
+        this.voice.setLanguage(settings.language ?? 'hi')
+        this.voice.setSpeechServer(settings.speechServer)
         this.#update({ settings })
       },
       runDemo: () => void this.#playDemo(),

@@ -20,7 +20,14 @@ function memory(): StorageLike {
   }
 }
 
-function setup(storage = memory()) {
+/** A phone where Hindi was chosen on first launch. */
+function hindi(): StorageLike {
+  const storage = memory()
+  storage.setItem('bolti-bahi.settings.v1', JSON.stringify({ language: 'hi' }))
+  return storage
+}
+
+function setup(storage = hindi()) {
   const store = new AppStore({ voice: new VoiceController({ env: {} }), storage, wait: () => Promise.resolve() })
   return { store, storage }
 }
@@ -102,6 +109,23 @@ describe('app', () => {
     await tap(/^ठीक है/)
     expect(store.getSnapshot()).toMatchObject({ view: 'books', engine: { mode: { kind: 'idle' } } })
     expect(store.getSnapshot().ledger.meetings.at(-1)).toMatchObject({ status: 'closed', countedCash: 4800 })
+  })
+
+  it('asks for a language on first launch, then runs the meeting in Tamil', async () => {
+    const { store } = setup(memory())
+    render(<App store={store} />)
+    expect(screen.getByText('Choose your language')).toBeTruthy()
+    fireEvent.click(screen.getByRole('radio', { name: /தமிழ்/ }))
+    expect(store.getSnapshot().settings.language).toBe('ta')
+
+    fireEvent.click(screen.getAllByRole('button', { name: /^கூட்டம் தொடங்கு/ }).at(-1)!)
+    await settled()
+    expect(screen.getAllByText(/கூட்டம் தொடங்கியது\. பெட்டியில் [\d,]+ ரூபாய் உள்ளது/).length).toBeGreaterThan(0)
+    await act(() => say(store, 'சவிதா சேமிப்பு நூறு'))
+    expect(screen.getAllByText(/^ஸவிதா தேவி\. சேமிப்பு 100 ரூபாய்.*சரியா\?$/).length).toBeGreaterThan(0)
+    await act(() => say(store, 'ஆமாம்'))
+    expect(screen.getAllByText('பதிவு செய்யப்பட்டது.').length).toBeGreaterThan(0)
+    expect(store.getSnapshot().ledger.meetings.at(-1)?.entries.find((e) => e.memberId === 'm01')).toMatchObject({ savings: 100 })
   })
 
   it('opens every screen and every report', async () => {

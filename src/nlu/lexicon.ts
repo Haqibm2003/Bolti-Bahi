@@ -1,4 +1,6 @@
 /** Keyword lexicon (SPEC §4). Exact spelling first, then phonetic key, then one edit on long words. */
+import { DIALECT_PHRASES, DIALECT_WORDS } from './dialects'
+import { INDIC_WORDS } from './indicWords'
 import { editDistance, phoneticKey } from './phonetic'
 
 export type Concept =
@@ -6,6 +8,8 @@ export type Concept =
   | 'start' | 'close' | 'meeting'
   | 'yes' | 'no' | 'absent' | 'came'
   | 'balance' | 'undo' | 'repeat' | 'help' | 'cancel' | 'replace' | 'add' | 'name' | 'filler'
+  /** Question words (पूछिए): who, all of it, the most, the box, members, still left, today, ask. */
+  | 'who' | 'total' | 'most' | 'box' | 'people' | 'left' | 'today' | 'ask'
 
 const WORDS: Readonly<Record<Concept, string>> = {
   savings: 'बचत जमा bachat bacat jama saving savings save deposit',
@@ -27,13 +31,22 @@ const WORDS: Readonly<Record<Concept, string>> = {
   replace: 'बदलो बदलें बदल बदलना badlo badlein badlen badal replace change',
   add: 'जोड़ो जोड़ें जोड़ जोडो jodo jodein joden jod add',
   name: 'नाम naam nam name',
+  who: 'कौन किसका किसकी किसके किसने किसको kaun kiska kiski kiske kisne who whose',
+  total: 'कुल सारा सारी पूरा पूरी समूह ग्रुप kul total overall group samooh samuh',
+  most: 'सबसे ज़्यादा ज्यादा अधिक सर्वाधिक sabse zyada jyada most highest biggest',
+  box: 'पेटी बॉक्स कैश नकद नक़द peti box cash nakad',
+  people: 'सदस्य सदस्यों लोग मेंबर sadasya log members people',
+  left: 'बाकी बाक़ी बचा बची बचे baaki baki pending left remaining',
+  today: 'आज महीने महीना aaj today month',
+  ask: 'पूछिए पूछो पूछना पूछें सवाल poochhiye puchhiye puchiye pucho poocho question ask',
   filler:
-    'को का की के ने में से पर है हैं और रुपये रुपए रुपया रुपैया रु देवी पेटी बॉक्स कैश पैसे पैसा गिना गिने कुल पिछला पिछली आख़िरी एंट्री ऐसे ही भी कर करो करें करना दिया दिए दी दे लिया लो मेरा मेरी बोलो अब ' +
-    'ko ka ki ke ne mein me se par hai hain aur rupaye rupay rupees rupee rs devi peti box cash paise gina the of is for to my please pichhla pichla last entry aise hi bhi kar karo karein diya di de liya lo mera meri bolo ab',
+    'को का की के ने में से पर है हैं और रुपये रुपए रुपया रुपैया रु देवी पैसे पैसा गिना गिने पिछला पिछली आख़िरी एंट्री ऐसे ही भी कर करो करें करना दिया दिए दी दे लिया लो मेरा मेरी बोलो अब ' +
+    'ko ka ki ke ne mein me se par hai hain aur rupaye rupay rupees rupee rs devi paise gina the of is for to my please pichhla pichla last entry aise hi bhi kar karo karein diya di de liya lo mera meri bolo ab',
 }
 
 /** Phrases whose words mean something else alone ("दो" is 2, "एक" is 1). */
 const PHRASES: readonly (readonly [Concept, string])[] = [
+  ...DIALECT_PHRASES,
   ['repeat', 'फिर से'],
   ['cancel', 'रहने दो'],
   ['help', 'क्या बोलूँ'],
@@ -50,14 +63,21 @@ const WEAK_SAVINGS = new Set(['जमा', 'deposit'].map(phoneticKey))
 
 const BY_SPELLING = new Map<string, Concept>()
 const BY_KEY = new Map<string, Concept>()
-for (const [concept, words] of Object.entries(WORDS) as [Concept, string][]) {
-  for (const word of words.split(' ')) {
-    const spelling = word.normalize('NFC')
-    if (!BY_SPELLING.has(spelling)) BY_SPELLING.set(spelling, concept)
-    const key = phoneticKey(spelling)
-    if (!BY_KEY.has(key)) BY_KEY.set(key, concept)
+/** Hindi and English first, so they keep every sound they share with another language's word. */
+function register(words: Partial<Record<Concept, string>>, minKey: number): void {
+  for (const [concept, list] of Object.entries(words) as [Concept, string][]) {
+    for (const word of list.split(' ')) {
+      const spelling = word.normalize('NFC')
+      if (!BY_SPELLING.has(spelling)) BY_SPELLING.set(spelling, concept)
+      const key = phoneticKey(spelling)
+      // Short keys of other languages ("am", "ok") would catch Hindi and English words.
+      if (key.length >= minKey && !BY_KEY.has(key)) BY_KEY.set(key, concept)
+    }
   }
 }
+register(WORDS, 1)
+register(DIALECT_WORDS, 4)
+for (const words of INDIC_WORDS) register(words, 4)
 
 const PHRASE_KEYS = PHRASES.map(([concept, phrase]) => ({ concept, keys: phoneticKey(phrase).split(' ') }))
 const FUZZY_MIN = 5

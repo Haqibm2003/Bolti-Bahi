@@ -43,7 +43,7 @@ function GroupCard({ g, onOpen }: { g: GroupHealth; onOpen?: () => void }) {
           {g.grading.band}
         </span>
         <span className="min-w-0 flex-1 leading-tight">
-          <T hi={g.name.hi} en={g.name.en} className="block text-lg font-bold text-navy" />
+          <T name hi={g.name.hi} en={g.name.en} className="block text-lg font-bold text-navy" />
           <span className="mt-0.5 block text-base text-muted">
             <T hi={`${g.village.hi} · ${g.members} सदस्य · ${when.hi}`} en={`${g.village.en} · ${g.members} members · ${when.en}`} />
           </span>

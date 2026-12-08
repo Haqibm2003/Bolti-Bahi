@@ -3,7 +3,7 @@ import { attempt, isSecure, recognitionCtor } from './env'
 import type { RecognitionCtor, RecognitionLike, RecognitionResultLike, SpeechEnv } from './env'
 
 export const DEFAULT_LISTEN_TIMEOUT_MS = 6000
-const RECOGNITION_LANG = 'hi-IN'
+const DEFAULT_LANG = 'hi-IN'
 const MAX_ALTERNATIVES = 5
 /** Head start for the microphone to open (and a first-run permission prompt) before silence counts. */
 const STARTUP_GRACE_MS = 4000
@@ -27,11 +27,15 @@ export interface ListenOptions {
   readonly onInterim?: (text: string) => void
   /** Resolve with `silence` when nothing new is heard for this long. */
   readonly timeoutMs?: number
+  /** BCP 47 language to listen for; Hindi (hi-IN) by default. */
+  readonly lang?: string
+  /** True while the engine hears sound or speech, false when it stops. */
+  readonly onHearing?: (hearing: boolean) => void
 }
 
 export interface Recognizer {
   /**
-   * Listens for one Hindi utterance (at most 20 s). Resolves exactly once and never rejects.
+   * Listens for one utterance, Hindi unless `lang` says otherwise (at most 20 s). Resolves exactly once and never rejects.
    * While a listen is in flight, further calls return the same pending outcome and their
    * options are ignored.
    */
@@ -66,7 +70,9 @@ export function createRecognizer(env: SpeechEnv = globalThis): Recognizer {
 class ListenSession {
   readonly outcome: Promise<ListenOutcome>
   readonly #onInterim: ((text: string) => void) | undefined
+  readonly #onHearing: ((hearing: boolean) => void) | undefined
   readonly #timeoutMs: number
+  readonly #lang: string
   readonly #onSettled: () => void
   #resolve: (outcome: ListenOutcome) => void = () => {}
   #recognition: RecognitionLike | null = null
@@ -76,9 +82,11 @@ class ListenSession {
   #capTimer: ReturnType<typeof setTimeout> | undefined
   #settled = false
 
-  constructor({ onInterim, timeoutMs = DEFAULT_LISTEN_TIMEOUT_MS }: ListenOptions, onSettled: () => void) {
+  constructor({ onInterim, onHearing, timeoutMs = DEFAULT_LISTEN_TIMEOUT_MS, lang = DEFAULT_LANG }: ListenOptions, onSettled: () => void) {
     this.#onInterim = onInterim
+    this.#onHearing = onHearing
     this.#timeoutMs = timeoutMs
+    this.#lang = lang
     this.#onSettled = onSettled
     this.outcome = new Promise((resolve) => {
       this.#resolve = resolve
@@ -111,6 +119,7 @@ class ListenSession {
     const recognition = this.#recognition
     if (recognition) {
       recognition.onaudiostart = recognition.onspeechstart = recognition.onend = null
+      recognition.onspeechend = recognition.onsoundstart = recognition.onsoundend = null
       recognition.onresult = null
       recognition.onerror = null
       attempt(() => recognition.abort())
@@ -120,12 +129,17 @@ class ListenSession {
   }
 
   #attach(recognition: RecognitionLike): RecognitionLike {
-    recognition.lang = RECOGNITION_LANG
+    recognition.lang = this.#lang
     recognition.continuous = false
     recognition.interimResults = true
     recognition.maxAlternatives = MAX_ALTERNATIVES
     recognition.onaudiostart = () => this.#armIdle()
-    recognition.onspeechstart = () => this.#armIdle()
+    recognition.onspeechstart = () => {
+      this.#armIdle()
+      this.#onHearing?.(true)
+    }
+    recognition.onsoundstart = () => this.#onHearing?.(true)
+    recognition.onspeechend = recognition.onsoundend = () => this.#onHearing?.(false)
     recognition.onresult = (event) => this.#onResult(readResults(event.results))
     recognition.onerror = (event) => this.#onError(event.error)
     // Chrome may end without any result, or with interim words only: both are handled by #bestEffort.

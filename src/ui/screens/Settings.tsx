@@ -1,12 +1,14 @@
-import { Download, LayoutDashboard, Layers, PlayCircle, Plus, RotateCcw, Send, Square, Upload, UserPen } from 'lucide-react'
+import { Download, LayoutDashboard, Layers, PlayCircle, Plus, RotateCcw, Send, Server, Square, Upload, UserPen, X } from 'lucide-react'
 import { useRef, useState } from 'react'
 import { todayISO } from '../../domain/format'
 import { isSampleGroup } from '../../domain/group'
-import { exportFileName, SPEECH_RATE } from '../../domain/storage'
+import { exportFileName, normalizeSettings, SPEECH_RATE } from '../../domain/storage'
 import { backupMessage } from '../../domain/sync'
 import { downloadText, shareFile } from '../files'
+import { translate } from '../../i18n/translate'
 import { Action, Card, T, Title } from '../parts'
 import { useApp } from '../store'
+import { LanguageChoices } from './Language'
 
 const COMMANDS: { hi: string; en: string }[] = [
   { hi: 'बैठक शुरू करो', en: 'Start the meeting' },
@@ -124,6 +126,75 @@ ${message.en}`)
   )
 }
 
+type Check = 'idle' | 'checking' | 'ok' | 'bad'
+
+/** Optional: listen through the group's own speech server (speech-server/ in the repo). */
+function SpeechServer() {
+  const { settings, updateSettings } = useApp()
+  const [url, setUrl] = useState(settings.speechServer)
+  const [check, setCheck] = useState<Check>(settings.speechServer ? 'ok' : 'idle')
+  const connect = async () => {
+    const clean = normalizeSettings({ speechServer: url }).speechServer
+    if (!clean) return setCheck('bad')
+    setCheck('checking')
+    try {
+      const response = await fetch(`${clean}/health`, { signal: AbortSignal.timeout(5000) })
+      if (!response.ok) throw new Error(String(response.status))
+      updateSettings({ speechServer: clean })
+      setUrl(clean)
+      setCheck('ok')
+    } catch {
+      setCheck('bad')
+    }
+  }
+  const disconnect = () => {
+    updateSettings({ speechServer: '' })
+    setCheck('idle')
+  }
+  return (
+    <Card className="space-y-2">
+      <div className="flex items-center gap-2">
+        <Server aria-hidden className="mb-2 size-6 text-navy" />
+        <Title hi="अपना आवाज़ सर्वर (वैकल्पिक)" en="Own speech server (optional)" />
+      </div>
+      <p className="leading-snug text-muted">
+        <T
+          hi="समूह के अपने कंप्यूटर पर आवाज़ पहचान चलाएँ: इंटरनेट की ज़रूरत नहीं, आवाज़ बाहर नहीं जाती।"
+          en="Run speech recognition on the group's own computer: no internet needed, audio stays with you."
+        />
+      </p>
+      <label className="block leading-tight font-semibold">
+        <T hi="सर्वर का पता" en="Server address" />
+        <input
+          type="url"
+          inputMode="url"
+          value={url}
+          placeholder="http://192.168.1.20:8765"
+          onChange={(e) => {
+            setUrl(e.target.value)
+            if (check === 'bad') setCheck('idle')
+          }}
+          className="mt-1 h-12 w-full rounded-xl border-2 border-line bg-bg px-3 text-base"
+        />
+      </label>
+      {check === 'ok' && settings.speechServer && (
+        <p className="font-semibold text-ok" role="status">
+          <T hi="सर्वर जुड़ा है। माइक अब इसी से सुनता है।" en="Connected. The mic now listens through this server." />
+        </p>
+      )}
+      {check === 'bad' && (
+        <p className="font-semibold text-bad" role="alert">
+          <T hi="सर्वर नहीं मिला। पता और नेटवर्क जाँचिए।" en="Server not reachable. Check the address and network." />
+        </p>
+      )}
+      <div className="grid grid-cols-2 gap-2">
+        <Action hi="जाँचें और जोड़ें" en="Check and connect" icon={Server} disabled={check === 'checking' || !url.trim()} onClick={() => void connect()} />
+        <Action hi="हटाएँ" en="Disconnect" icon={X} disabled={!settings.speechServer} onClick={disconnect} />
+      </div>
+    </Card>
+  )
+}
+
 export function Settings() {
   const { settings, updateSettings, demoRunning, runDemo, stopDemo } = useApp()
   return (
@@ -133,6 +204,10 @@ export function Settings() {
       ) : (
         <Action hi="डेमो बैठक देखें" en="Watch a demo meeting" tone="gold" icon={PlayCircle} className="w-full" onClick={runDemo} />
       )}
+      <Card>
+        <Title hi="भाषा" en="Language" />
+        <LanguageChoices compact />
+      </Card>
       <Card>
         <Toggle hi="अंग्रेज़ी में भी दिखाएँ" en="English captions" on={settings.captionsEn} onChange={(captionsEn) => updateSettings({ captionsEn })} />
         <Toggle
@@ -164,7 +239,8 @@ export function Settings() {
       <Card>
         <Title hi="क्या-क्या बोल सकते हैं" en="What you can say" />
         <ul className="space-y-2">
-          {COMMANDS.map((c) => (
+          {/* Only what the chosen language can say: a beta language without a phrase skips it. */}
+          {COMMANDS.filter((c) => translate(c.hi, settings.language ?? 'hi') !== null).map((c) => (
             <li key={c.hi} className="border-l-4 border-gold pl-3 leading-snug font-semibold">
               <T {...c} />
             </li>
@@ -172,6 +248,7 @@ export function Settings() {
         </ul>
       </Card>
       <Backup />
+      <SpeechServer />
       <Card>
         <Title hi="बोलती बही के बारे में" en="About Bolti Bahi" />
         <p className="leading-snug">

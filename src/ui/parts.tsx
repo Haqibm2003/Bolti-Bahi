@@ -1,17 +1,21 @@
 /** Small shared building blocks. */
 import type { LucideIcon } from 'lucide-react'
 import type { ButtonHTMLAttributes, ReactNode } from 'react'
+import { LANG } from '../i18n/langs'
+import { shown, shownName } from '../i18n/translate'
 import { useApp } from './store'
 
-/** Hindi text with its English caption underneath when captions are on. */
-export function T({ hi, en, className = '' }: { hi: string; en: string; className?: string }) {
+/** A line in the chosen language (Hindi by default) with its English caption underneath when captions are on. */
+/** A bilingual line in the chosen language, with the English caption; `name` writes a name in the language's script. */
+export function T({ hi, en, className = '', name = false }: { hi: string; en: string; className?: string; name?: boolean }) {
   const { settings } = useApp()
+  const line = (name ? shownName : shown)({ hi, en }, settings.language ?? 'hi')
   return (
-    <span className={className}>
-      {hi}
-      {settings.captionsEn && en && (
+    <span className={className} lang={LANG[line.lang].locale}>
+      {line.text}
+      {settings.captionsEn && line.caption && (
         <span lang="en" className="block text-[0.72em] leading-tight font-normal opacity-75">
-          {en}
+          {line.caption}
         </span>
       )}
     </span>

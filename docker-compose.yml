@@ -5,3 +5,19 @@ services:
     ports:
       - "3000:3000"
     restart: unless-stopped
+
+  # Optional: speech recognition on this computer. Start with: docker compose --profile speech up
+  speech:
+    build: ./speech-server
+    image: bolti-bahi-speech:latest
+    profiles: ["speech"]
+    ports:
+      - "8765:8765"
+    environment:
+      BOLTI_MODEL: small
+    volumes:
+      - speech-models:/models
+    restart: unless-stopped
+
+volumes:
+  speech-models:

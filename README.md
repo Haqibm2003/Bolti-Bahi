@@ -55,9 +55,23 @@ The app opens on a sample group so you can try everything at once. For a real gr
 | नया सदस्य कविता देवी | "कविता देवी को नया सदस्य जोड़ें?", and हाँ adds her |
 | फिर से बोलो / मदद | Repeats the last line / lists what you can say |
 | बैठक बंद करो | Totals, expected cash, "गिनकर बताइए" |
-| पेटी में चार सौ | Counted cash: "हिसाब मिल गया", or the difference and a replay of every entry |
+| पेटी में चार सौ | Counted cash: "हिसाब मिल गया", or the difference, a replay of every money entry, then who was absent |
+| पेटी में कितने रुपये हैं? · कौन नहीं आया? · सबसे ज़्यादा कर्ज़ किसका है? · किसकी एंट्री बाकी है? | पूछिए: the books answer aloud, in any screen and mid-entry (then the pending question is asked again). Never changes the books. Also one tap on the home screen |
+| गीता नाहीं आईं · सवितवा के बचत दू सइ · गीता नै एली | Awadhi, Bhojpuri and Maithili: absent, Savita's savings ₹200, absent |
 
 Numbers work as digits or words, including डेढ़, ढाई, साढ़े, सवा and पौने ("ढाई सौ" = 250). Names are matched only against the group's member list and are spelling-proof ("Sabita" = Savita); when two names are equally close the app asks "सविता देवी या सरिता देवी?".
+
+## Languages and dialects
+
+On first launch the app asks for a language: **हिन्दी, मराठी, தமிழ், తెలుగు, മലയാളം or English** (change it later in सेटिंग → भाषा). English captions stay available in all of them.
+
+- **Hindi** is the full version.
+- **Marathi, Tamil, Telugu and Malayalam (beta):** every screen and every spoken line is translated (Marathi falls back to Hindi, the others to English, for anything not yet translated), names are written in the language's own script, the recogniser and voice switch to the language, and voice understands the core commands and amounts ("சவிதா சேமிப்பு நூறு", "रेखाला पाच हजार कर्ज", "గీత రాలేదు"). Keypad and typing work everywhere.
+- **Bhojpuri, Awadhi and Maithili** are understood inside Hindi: their command words (किस्ती, करजा, नाहीं, नै, आइल, एली, कहू), number words (दू, दुइ, तीनि, चारि, सइ/सय) and fond name forms ("सवितवा" is Savita).
+
+## Own speech server (optional)
+
+`speech-server/` is a small server the group or NGO can run on its own computer: Whisper (faster-whisper) for every app language, or AI4Bharat IndicConformer for Indian speech. No internet needed and audio never leaves. `docker compose --profile speech up`, then सेटिंग → "अपना आवाज़ सर्वर" → its address. See [speech-server/README.md](speech-server/README.md); the model downloads on first start.
 
 ## When things go wrong
 
@@ -92,31 +106,33 @@ The app never stores audio. Only confirmed entries are saved, on the device, wit
 ```
 src/
   contracts.ts      shared types: the seam between every module
-  nlu/              Hindi/English language understanding (pure functions)
+  nlu/              language understanding: Hindi, English, four Indian languages, three dialects (pure)
+  i18n/             languages, phrase table, translation and script conversion
   engine/           dialogue state machine: step(state, ledger, input) → output (pure)
   domain/           ledger maths, seed data, storage, minutes and bank reports
   speech/           Web Speech API adapters, half-duplex voice controller, earcons
   ui/               app store (plain TypeScript) and React screens
 docs/SPEC.md        the behaviour spec the code and tests follow
+speech-server/      optional self-hosted speech recognition (Python, Docker)
 ```
 
-- **Language understanding** (`src/nlu`): transliterates Devanagari to Latin and maps both scripts to one phonetic key, so spelling and script don't matter. A number grammar covers every Hindi number word 1–99, सौ/हज़ार/लाख, fractions and English number words. Intents follow a fixed precedence (for example "गीता नहीं आई" is an absence, never a "no"). It is rule-based on purpose: no model, no key, no cost, the same answer every time.
+- **Language understanding** (`src/nlu`): transliterates Devanagari to Latin and maps both scripts to one phonetic key, so spelling and script don't matter. A number grammar covers every Hindi number word 1–99, सौ/हज़ार/लाख, fractions and English number words. Intents follow a fixed precedence (for example "गीता नहीं आई" is an absence, never a "no"). Marathi, Tamil, Telugu and Malayalam words are read through the same key (any Indian script maps to Devanagari first), with their case endings taken off names; Bhojpuri, Awadhi and Maithili words sit beside the Hindi ones. Questions about the books (पूछिए) are one more intent. It is rule-based on purpose: no model, no key, no cost, the same answer every time.
 - **Dialogue engine** (`src/engine`): a pure state machine. Every input (speech, typing, keypad, taps, silence, speech errors) goes through `step()`, which returns the new ledger, the lines to speak in Hindi with English captions, and UI hints. Nothing touches the ledger without a confirmation, and every change is undoable.
-- **Speech** (`src/speech`): wraps the browser's speech recognition (Hindi, India, N-best alternatives) and synthesis behind small interfaces, strictly half-duplex, with Web Audio earcons. Swapping in another recognizer means replacing one adapter.
+- **Speech** (`src/speech`): wraps the browser's speech recognition (Hindi, India, N-best alternatives) and synthesis behind small interfaces, strictly half-duplex, with Web Audio earcons. Swapping in another recognizer means replacing one adapter, and one is included: `serverRecognizer.ts` records an utterance and posts it to the optional speech server. The mic button shows a live level ring (desktop) and the recogniser's own "hearing speech" events (phones).
 - **Domain** (`src/domain`): integer-rupee ledger maths, loan interest (`loans.ts`), the monthly grading sheet (`grading.ts`), a seeded demo group with a consistent four-week history, versioned local storage with a validated import, and Hindi/English reports. The bank summary checks the five habits banks look for (Panchasutra).
 
 ## What it depends on
 
 | Part | Today | If it gets costly or stops working |
 |---|---|---|
-| Speech recognition | Browser Web Speech API (Hindi, India): free, no key | Swap the adapter for an open Indian-language model (such as AI4Bharat's) or Bhashini; keypad and typing already work without it |
+| Speech recognition | Browser Web Speech API (the chosen language): free, no key | The included speech server (Whisper or AI4Bharat IndicConformer, self-hosted), or Bhashini; keypad and typing already work without it |
 | Hindi voice | The browser's text-to-speech | On-screen captions; the synthesizer is a second adapter |
 | Understanding | Own rule-based parser | Runs offline, no external dependency |
 | Hosting and data | Static files (nginx in Docker); data on the device | Any static host; optional on-demand GitHub Pages workflow in `.github/workflows/pages.yml` |
 
 ## Tests
 
-`npm test` runs 424 tests: every module, whole meetings through the real parser and engine with exact Hindi lines and cash maths, a meeting run by touch alone in a simulated browser, and 6,000 random turns that must never crash, overpay a loan, or leave books that cannot be saved and reloaded. CI (`.github/workflows/ci.yml`) runs lint, tests and the build, then starts the Docker image and checks that port 3000 serves the app.
+`npm test` runs 528 tests: every module, whole meetings through the real parser and engine with exact Hindi lines and cash maths, a meeting run by touch alone in a simulated browser, and 6,000 random turns that must never crash, overpay a loan, or leave books that cannot be saved and reloaded. CI (`.github/workflows/ci.yml`) runs lint, tests and the build, then starts the Docker image and checks that port 3000 serves the app.
 
 ## License
 

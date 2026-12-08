@@ -2,6 +2,7 @@
  * Spelling-proof keys (SPEC §4): सविता, Savita, Sabita and सबिता all become "sabit",
  * so lookups survive both scripts and the usual spelling variants of romanised Hindi.
  */
+import { toDevanagari } from '../i18n/script'
 import { transliterate } from './transliterate'
 
 /** How closely a heard word matches a known spelling: 3 same spelling, 2 same key, 1 close, 0 no match. */
@@ -30,7 +31,8 @@ export function latinKey(word: string): string {
 
 /** Key of any text, Devanagari or Latin; words stay separated by single spaces. */
 export function phoneticKey(text: string): string {
-  return transliterate(text.normalize('NFC'))
+  // Tamil, Telugu, Malayalam (any Indian script) → Devanagari first, so one key fits every script.
+  return transliterate(toDevanagari(text.normalize('NFC')))
     .split(/\s+/)
     .filter(Boolean)
     .map(latinKey)

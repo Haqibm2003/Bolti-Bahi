@@ -139,6 +139,11 @@ Recognisers usually output digits (`500`), but words must work too.
 | name (field) | नाम, naam, name |
 | filler (ignore) | को, का, की, के, ने, में, है, हैं, और, रुपये, रुपए, रुपया, रु, देवी, जी (inside a longer sentence), पेटी, बॉक्स, कैश, गिना, ko, ka, ki, ke, ne, mein, me, hai, hain, aur, rupaye, rupees, rupee, rs, devi, peti, box, cash, the, of, and |
 
+### Other languages and dialects (`indicWords.ts`, `dialects.ts`)
+
+- Marathi, Tamil, Telugu and Malayalam: concept words and number words per language, registered after Hindi and English (exact spelling always; by phonetic key only when the key has ≥ 4 letters). Any Indian script is mapped to Devanagari before keying (`src/i18n/script.ts`); Indic digits become ASCII. Name case endings (-ला, -வுக்கு, -కు, -യുടെ …) are taken off before matching; Tamil-script names compare voicing-blind.
+- Bhojpuri, Awadhi and Maithili: their words for the same concepts (किस्ती, करजा, नाहीं, नै, आइल, एली, कहू, फेर से …), number words (एगो 1, दू/दुइ 2, तीनि 3, चारि 4, छव 6, सइ/सै/सय 100) and fond name forms (-वा → -ा, -िया → -ी: "सवितवा" = सविता).
+
 ### Member matching (`names.ts`)
 
 Match tokens that are not keywords/numbers/fillers against each member's first name and aliases (Devanagari and Latin), by phonetic key with a normalised edit-distance score (1 = identical). Matched if score ≥ 0.75. Ambiguous if the best two members are both ≥ 0.75 and within 0.1 of each other (`सविता` alone is never ambiguous: exact key wins). A full name "सविता देवी" is fine (devi is filler).
@@ -150,6 +155,7 @@ Match tokens that are not keywords/numbers/fillers against each member's first n
 2. start word with no member → `startMeeting` ("बैठक शुरू करो", "meeting start", "शुरू करो").
 3. close word with no member → `closeMeeting` ("बैठक बंद करो", "ऐसे ही बंद करो", "close").
 4. undo / repeat / help / cancel phrases with no member and no amount → that intent.
+4a. No member and no amount, with a question word (कौन/किसका, कितना, पूछिए, सबसे) → `ask` (`src/nlu/parse.ts` `questionOf`): who + absent (or no + came) → `absent`; who/most/total + loan → `loans`; who + left/no → `pending`; box → `cash`; members → `members`; today/meeting → `meeting`; total + savings → `savings`; total → `summary`; पूछिए alone → `how`. Answered in any mode by `src/engine/questions.ts`, read-only; while a question is pending it is asked again after the answer.
 5. member + (absent word, or no-word followed by an aaya-word) → `absent`. "गीता नहीं आई" → absent, never `no`.
 6. balance word → `balance` (member may be `none`: "मेरा हिसाब बताओ").
 7. loan word, no repayment word, no savings word → `loan` with the nearest amount ("रेखा को पाँच हज़ार का कर्ज़", "Rekha ko loan 5000").
@@ -304,11 +310,15 @@ Readback parts: include savings when > 0 or when repayment is 0; include repayme
 - `synthesizer.ts`: picks a Hindi voice (`lang` starting `hi`; prefer names with Google, Microsoft, Swara, Kalpana, Hemant, Lekha), handles `voiceschanged`, splits text into sentences (`।`, `?`, `.`) as separate utterances (Chrome cuts long ones), `speak(text, rate) → Promise<void>` resolves at the end (or immediately with no voice), `cancel()`. `hasHindiVoice()`.
 - `earcons.ts`: Web Audio tones, no files: listen (short high blip), saved (two rising notes), error (low buzz), start, close (three rising notes), warn (two falling notes). Lazy AudioContext created on first user gesture; never throws.
 - `capabilities.ts`: `getCapabilities(): Capabilities`, plus an `online`/`offline` subscription helper.
-- `voice.ts`: a small half-duplex controller class: never listens while speaking (cancels recognition before speaking), queues lines, exposes status for the UI.
+- `voice.ts`: a small half-duplex controller class: never listens while speaking (cancels recognition before speaking), queues lines, exposes status for the UI. `setLanguage(lang)` sets the recogniser's language and speaks each line in its own locale (`hi-IN`, `mr-IN`, `ta-IN`, `te-IN`, `ml-IN`, or `en-IN` for an English fallback). The snapshot's `hearing` is true while sound or speech is heard.
+- `level.ts`: live mic level 0–1 (getUserMedia + AnalyserNode, 50 ms frames) for the ring round the mic button; desktop only, since on phones a second microphone reader can break recognition.
+- `serverRecognizer.ts`: the optional self-hosted recogniser (`speech-server/`). Records with MediaRecorder, ends after a 0.9 s pause (or a fixed window without Web Audio), posts to `{url}/transcribe?lang=hi-IN`, expects `{ alternatives: string[] }`; empty → silence, failure → `network`. `setSpeechServer(url)` swaps it in; with a server set, recognition counts as available and online.
 
 ## 7. UI (`src/ui/`, `src/App.tsx`, `index.html`, `public/`)
 
 Mobile-first, phone width 360–480 px centred on desktop. Light theme only (sunlight). Mukta font (bundled via `@fontsource/mukta`, Devanagari + Latin). Tokens: background `#F8FAFC`, text `#020617`, primary navy `#0F172A`, accent gold `#A16207`, confirm green `#15803D`, reject red `#DC2626`, muted `#64748B`, line `#E2E8F0`. Body 18 px, amounts 40 px bold, touch targets ≥ 56 px with 8 px gaps, mic button 96 px. Lucide icons, no emoji. Every state (listening, thinking, speaking, saved, error) has its own icon + colour + earcon, never colour alone. Visible focus rings; `aria-live="polite"` region mirrors the app's lines.
+
+Languages (`src/i18n/`): a first-launch picker (हिन्दी, मराठी, தமிழ், తెలుగు, മലയാളം, English; `settings.language`, null until chosen). Every `{hi, en}` line is translated through a phrase table keyed by the Hindi text, with `{0}` gaps filled recursively (short Devanagari gaps and comma lists of them are names, written in the target script by `fromDevanagari`, a final long ई shortened). Untranslated lines fall back to Hindi (Marathi) or English (others). Names on screen use `shownName`. Home has a पूछिए card of question chips; Settings has the language and the optional speech server (checked with `GET /health` before it is saved).
 
 Screens (bottom nav: होम, बैठक, बही, सेटिंग):
 - **Home**: group name and village; tiles: पेटी (cash), कुल बचत, कर्ज़ बाकी, सदस्य; last meeting summary; big "बैठक शुरू करो" button (or "बैठक जारी रखें" when open); member list with savings and loan (tap → passbook); mic button works here too (start meeting, balance questions).

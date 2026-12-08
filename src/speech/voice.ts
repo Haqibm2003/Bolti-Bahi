@@ -1,9 +1,13 @@
-import type { AppApi, Earcon, ListenOutcome, Say, VoiceStatus } from '../contracts'
+import type { AppApi, Capabilities, Earcon, Lang, ListenOutcome, Say, VoiceStatus } from '../contracts'
+import { LANG } from '../i18n/langs'
+import { spoken } from '../i18n/translate'
 import { getCapabilities, onConnectivityChange } from './capabilities'
 import { createEarconPlayer, playEarcon } from './earcons'
 import { delay } from './env'
 import type { SpeechEnv } from './env'
+import { createLevelMeter, type LevelMeter } from './level'
 import { createRecognizer } from './recognizer'
+import { createServerRecognizer, serverRecognitionSupported } from './serverRecognizer'
 import type { ListenOptions, Recognizer } from './recognizer'
 import { createSynthesizer } from './synthesizer'
 import type { Synthesizer } from './synthesizer'
@@ -24,6 +28,8 @@ export interface VoiceControllerDeps {
   readonly synthesizer?: Synthesizer
   /** Plays 'listen' when the microphone opens and 'error' when recognition fails. Defaults to Web Audio earcons. */
   readonly earcon?: (kind: Earcon) => void
+  /** The live microphone level while listening (desktop only). */
+  readonly level?: LevelMeter
 }
 
 /**
@@ -34,10 +40,18 @@ export interface VoiceControllerDeps {
  * Call speak() after every outcome, even with no lines: speak([]) ends 'thinking'.
  */
 export class VoiceController {
-  readonly #recognizer: Recognizer
+  #recognizer: Recognizer
+  /** The browser's own recogniser, used whenever no speech server is set. */
+  readonly #webRecognizer: Recognizer
+  readonly #env: SpeechEnv
+  /** What the browser itself can do; the snapshot adds what a speech server makes possible. */
+  #browserCaps: Capabilities
+  /** The self-hosted speech server's address, or '' for the browser's recogniser. */
+  #server = ''
   readonly #synthesizer: Synthesizer
   readonly #earcon: (kind: Earcon) => void
   readonly #listeners = new Set<() => void>()
+  readonly #level: LevelMeter
   readonly #teardown: (() => void)[]
   #snapshot: VoiceSnapshot
   #pendingListen: Promise<ListenOutcome> | null = null
@@ -45,15 +59,22 @@ export class VoiceController {
   #listenId = 0
   #speakId = 0
   #disposed = false
+  /** The language spoken and listened for. */
+  #lang: Lang = 'hi'
 
-  constructor({ env = globalThis, recognizer, synthesizer, earcon }: VoiceControllerDeps = {}) {
-    this.#recognizer = recognizer ?? createRecognizer(env)
+  constructor({ env = globalThis, recognizer, synthesizer, earcon, level }: VoiceControllerDeps = {}) {
+    this.#level = level ?? createLevelMeter(env)
+    this.#env = env
+    this.#webRecognizer = recognizer ?? createRecognizer(env)
+    this.#recognizer = this.#webRecognizer
     this.#synthesizer = synthesizer ?? createSynthesizer(env)
     this.#earcon = earcon ?? defaultEarcon(env)
     const caps = getCapabilities(env)
+    this.#browserCaps = caps
     this.#snapshot = {
       status: 'idle',
       interim: '',
+      hearing: false,
       caps,
       lastError: null,
       // Voices load late; assume one until ready() settles, so no "no Hindi voice" warning flashes at startup.
@@ -95,13 +116,18 @@ export class VoiceController {
     if (this.#disposed || this.status === 'speaking') return Promise.resolve(aborted())
     if (this.#pendingListen) return this.#pendingListen
     const id = ++this.#listenId
-    this.#update({ status: 'listening', interim: '' })
+    this.#update({ status: 'listening', interim: '', hearing: false })
     this.#earcon('listen')
+    this.#level.start()
     const pending = this.#recognizer
       .listen({
+        lang: LANG[this.#lang].locale,
         ...options,
         onInterim: (text) => {
-          if (id === this.#listenId) this.#update({ interim: text })
+          if (id === this.#listenId) this.#update({ interim: text, ...(text && { hearing: true }) })
+        },
+        onHearing: (hearing) => {
+          if (id === this.#listenId) this.#update({ hearing })
         },
       })
       .catch((): ListenOutcome => ({ kind: 'error', error: 'unknown' }))
@@ -113,6 +139,37 @@ export class VoiceController {
     return pending
   }
 
+  /** The live microphone level (0–1) while listening, where the device allows reading it. */
+  onLevel(listener: (level: number) => void): () => void {
+    return this.#level.onLevel(listener)
+  }
+
+  /** Speaks, and listens, in `lang` from now on. */
+  /**
+   * Listens through a self-hosted speech server at `url` instead of the browser ('' turns it off).
+   * Such a server needs no internet and works where the browser has no recogniser of its own.
+   */
+  setSpeechServer(url: string): void {
+    const server = url.trim()
+    if (server === this.#server) return
+    if (this.#pendingListen) this.stopListening()
+    this.#server = server
+    this.#recognizer = server ? createServerRecognizer(server, this.#env) : this.#webRecognizer
+    this.#update({ caps: this.#caps() })
+  }
+
+  #caps(): Capabilities {
+    const server = this.#server !== '' && serverRecognitionSupported(this.#env)
+    const caps = this.#browserCaps
+    return server ? { ...caps, recognition: true, online: true } : caps
+  }
+
+  setLanguage(lang: Lang): void {
+    if (lang === this.#lang) return
+    this.#lang = lang
+    this.#refreshVoices()
+  }
+
   /** Aborts listening; the pending listen() resolves with error 'aborted'. */
   stopListening(): void {
     if (!this.#pendingListen) return
@@ -121,13 +178,13 @@ export class VoiceController {
   }
 
   /**
-   * Speaks each line's Hindi text in order, cancelling any listening first, and resolves
-   * SPEECH_TAIL_MS after the last line. A newer speak() or cancelSpeech() supersedes this one,
+   * Speaks each line in the chosen language (or its fallback, in that language's own voice) in
+   * order, cancelling any listening first, and resolves SPEECH_TAIL_MS after the last line. A newer speak() or cancelSpeech() supersedes this one,
    * which then resolves early. With no lines it only ends 'thinking' and leaves current speech
    * alone. Never rejects.
    */
   async speak(lines: readonly Say[], rate = 1): Promise<void> {
-    const texts = lines.map((line) => line.hi).filter((hi) => hi.trim() !== '')
+    const texts = lines.map((line) => spoken(line, this.#lang)).filter((line) => line.text.trim() !== '')
     if (this.#disposed) return
     if (texts.length === 0) {
       if (this.status === 'thinking') this.#update({ status: 'idle', interim: '' })
@@ -136,8 +193,8 @@ export class VoiceController {
     const id = ++this.#speakId
     this.#abortListening()
     this.#update({ status: 'speaking', interim: '' })
-    for (const text of texts) {
-      await this.#synthesizer.speak(text, rate).catch(() => undefined)
+    for (const { text, locale } of texts) {
+      await this.#synthesizer.speak(text, rate, locale).catch(() => undefined)
       if (id !== this.#speakId) return
     }
     await delay(SPEECH_TAIL_MS)
@@ -165,12 +222,16 @@ export class VoiceController {
     if (!this.#pendingListen) return
     this.#listenId += 1
     this.#pendingListen = null
+    this.#level.stop()
+    this.#update({ hearing: false })
     this.#recognizer.stop()
   }
 
   #settleListen(id: number, outcome: ListenOutcome): void {
     if (id !== this.#listenId) return
     this.#pendingListen = null
+    this.#level.stop()
+    this.#update({ hearing: false })
     if (outcome.kind === 'result') {
       this.#update({ status: 'thinking', interim: outcome.alternatives[0] ?? '', lastError: null })
     } else if (outcome.kind === 'silence') {
@@ -184,15 +245,15 @@ export class VoiceController {
   }
 
   #setOnline(online: boolean): void {
-    const { caps, lastError } = this.#snapshot
-    if (online === caps.online) return
+    if (online === this.#browserCaps.online) return
+    this.#browserCaps = { ...this.#browserCaps, online }
     // A network failure is stale once the connection is back.
-    const clearsError = online && lastError === 'network'
-    this.#update({ caps: { ...caps, online }, ...(clearsError ? { lastError: null } : {}) })
+    const clearsError = online && this.#snapshot.lastError === 'network'
+    this.#update({ caps: this.#caps(), ...(clearsError ? { lastError: null } : {}) })
   }
 
   #refreshVoices(): void {
-    this.#update({ hasHindiVoice: this.#synthesizer.hasHindiVoice() })
+    this.#update({ hasHindiVoice: this.#synthesizer.hasHindiVoice(LANG[this.#lang].locale) })
   }
 
   #update(patch: Partial<VoiceSnapshot>): void {

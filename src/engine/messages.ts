@@ -4,7 +4,7 @@
  * captions use the rupee sign ("₹4,200"). Names: Devanagari in hi, Latin in en.
  */
 import type { Entry, MeetingTotals, Member, MemberBalance, Say, Slot } from '../contracts'
-import { num, rupees } from '../domain/format'
+import { dateEn, dateHi, num, rupees } from '../domain/format'
 
 /** The money columns a line can describe. */
 type Amounts = Pick<Entry, 'present' | 'savings' | 'repayment' | 'loanGiven'>
@@ -179,6 +179,52 @@ export const speechUnsupported = (): Say =>
     'This browser has no voice recognition. Please use the keypad or type.',
   )
 
+/* ───────────── questions (पूछिए) ───────────── */
+
+const namesHi = (members: Member[]): string => members.map((m) => m.name).join(', ')
+const namesEn = (members: Member[]): string => members.map((m) => m.nameLatin).join(', ')
+
+export const cashAnswer = (cash: number): Say =>
+  line(`पेटी में ${num(cash)} रुपये होने चाहिए।`, `The box should hold ${rupees(cash)}.`)
+
+export const savingsAnswer = (savings: number): Say =>
+  line(`समूह की कुल बचत ${num(savings)} रुपये है।`, `The group's total savings are ${rupees(savings)}.`)
+
+export const loansAnswer = (total: number, top: Member, topLoan: number): Say =>
+  line(
+    `सदस्यों पर कुल ${num(total)} रुपये कर्ज़ बाकी है। सबसे ज़्यादा ${top.name} पर: ${num(topLoan)} रुपये।`,
+    `Members owe ${rupees(total)} in all. ${top.nameLatin} owes the most: ${rupees(topLoan)}.`,
+  )
+
+export const noLoans = (): Say => line('अभी किसी पर कर्ज़ बाकी नहीं है।', 'No loans are outstanding.')
+
+export const absentAnswer = (date: string, absent: Member[]): Say =>
+  absent.length === 0
+    ? line(`${dateHi(date)} की बैठक में सब आए।`, `Everyone came to the meeting on ${dateEn(date)}.`)
+    : line(`${dateHi(date)} की बैठक में गैरहाज़िर: ${namesHi(absent)}।`, `Absent on ${dateEn(date)}: ${namesEn(absent)}.`)
+
+export const pendingAnswer = (pending: Member[]): Say =>
+  pending.length === 0
+    ? line('सबकी एंट्री हो गई।', 'Everyone is recorded.')
+    : line(`अभी ${num(pending.length)} की एंट्री बाकी है: ${namesHi(pending)}।`, `Still to record (${pending.length}): ${namesEn(pending)}.`)
+
+export const meetingAnswer = (date: string, totals: MeetingTotals): Say =>
+  line(
+    `${dateHi(date)} की बैठक: बचत ${num(totals.savings)}, किस्त ${num(totals.repayment)}, नया कर्ज़ ${num(totals.loanGiven)} रुपये। ${num(totals.present)} सदस्य आए।`,
+    `Meeting on ${dateEn(date)}: savings ${rupees(totals.savings)}, instalments ${rupees(totals.repayment)}, new loans ${rupees(totals.loanGiven)}. ${totals.present} members came.`,
+  )
+
+export const membersAnswer = (count: number): Say =>
+  line(`समूह में ${num(count)} सदस्य हैं।`, `The group has ${count} members.`)
+
+export const noMeetingYet = (): Say => line('अभी तक कोई बैठक नहीं हुई।', 'No meeting has been held yet.')
+
+export const askHow = (): Say =>
+  line(
+    'पूछिए, जैसे: पेटी में कितने रुपये हैं? सबसे ज़्यादा कर्ज़ किसका है? कौन नहीं आया?',
+    'Ask, for example: How much is in the box? Who owes the most? Who was absent?',
+  )
+
 /* ───────────── closing ───────────── */
 
 export const closeMissing = (members: Member[]): Say =>
@@ -212,6 +258,9 @@ export function replayLine(member: Member, entry: Amounts): Say {
   ])
   return line(`${member.name}: ${parts.hi}।`, `${member.nameLatin}: ${parts.en}.`)
 }
+
+/** The absent members of a replay, in one line: they carry no money to check. */
+export const replayAbsent = (members: Member[]): Say => line(`गैरहाज़िर: ${namesHi(members)}।`, `Absent: ${namesEn(members)}.`)
 
 export const mismatchNext = (): Say =>
   line('दोबारा गिनकर बताइए, या बोलिए: ऐसे ही बंद करो।', 'Count again and tell me, or say: close anyway.')

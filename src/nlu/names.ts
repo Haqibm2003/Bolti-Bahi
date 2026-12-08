@@ -3,6 +3,12 @@ import type { Member, MemberId, MemberMatch } from '../contracts'
 import { phoneticKey, similarity } from './phonetic'
 
 const MATCH_SCORE = 0.75
+
+/** Tamil writes one letter for k and g, t and d, p and b: a name heard in Tamil is compared without voicing. */
+const TAMIL = /[஀-௿]/u
+const devoice = (key: string): string => key.replace(/g/g, 'k').replace(/j/g, 'c').replace(/d/g, 't').replace(/b/g, 'p')
+const keysOf = (spelling: string, heard: { text: string; key: string }): [string, string] =>
+  TAMIL.test(heard.text) ? [devoice(spelling), devoice(heard.key)] : [spelling, heard.key]
 const TIE_MARGIN = 0.1
 
 interface Spelling {
@@ -28,7 +34,10 @@ function spellingsOf(members: readonly Member[]): Spelling[] {
 
 /** Spelled, or pronounced, exactly like a member's name. */
 export const isName = (text: string, key: string, members: readonly Member[]): boolean =>
-  spellingsOf(members).some((s) => s.text === text || s.key === key)
+  spellingsOf(members).some((s) => {
+    const [known, heard] = keysOf(s.key, { text, key })
+    return s.text === text || known === heard
+  })
 
 export function nameScore(key: string, members: readonly Member[]): number {
   return Math.max(0, ...spellingsOf(members).map((s) => similarity(s.key, key)))
@@ -39,7 +48,7 @@ export function matchMember(words: readonly { text: string; key: string }[], mem
   const best = new Map<MemberId, { score: number; heard: string }>()
   for (const word of words) {
     for (const s of spellingsOf(members)) {
-      const score = similarity(s.key, word.key)
+      const score = similarity(...keysOf(s.key, word))
       if (score >= MATCH_SCORE && score > (best.get(s.memberId)?.score ?? 0)) {
         best.set(s.memberId, { score, heard: word.text })
       }

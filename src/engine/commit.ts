@@ -3,7 +3,7 @@
  * undo, starting a meeting, and the close flow (mark the rest absent, count the cash,
  * match it or explain the difference).
  */
-import type { Entry, LedgerState, Meeting, MemberId, PendingAction, Say } from '../contracts'
+import type { Entry, LedgerState, Meeting, Member, MemberId, PendingAction, Say } from '../contracts'
 import {
   cashInBox,
   closeMeeting,
@@ -180,10 +180,14 @@ export function close(t: Turn, counted: number, mismatchAccepted: boolean, line:
   }
 }
 
-/** One line per entry, in member-list order, so the group can find the mistake. */
+/** One line per money entry, in member-list order, so the group can find the mistake; then who was absent. */
 function replay(ledger: LedgerState, meeting: Meeting): Say[] {
-  return ledger.group.members.flatMap((member) => {
+  const lines: Say[] = []
+  const absent: Member[] = []
+  for (const member of ledger.group.members) {
     const entry = entryFor(meeting, member.id)
-    return entry ? [say.replayLine(member, entry)] : []
-  })
+    if (entry?.present) lines.push(say.replayLine(member, entry))
+    else if (entry) absent.push(member)
+  }
+  return absent.length > 0 ? [...lines, say.replayAbsent(absent)] : lines
 }

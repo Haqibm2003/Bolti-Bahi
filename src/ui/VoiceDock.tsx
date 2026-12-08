@@ -1,11 +1,12 @@
 /** The conversation, always within thumb reach: what the app said, quick answers, the mic, and its touch and typing twins. */
 import { AudioLines, Ear, Grid3x3, Keyboard, LoaderCircle, Mic, MicOff, SendHorizontal, X } from 'lucide-react'
-import { useState, type FormEvent } from 'react'
+import { useCallback, useRef, useState, type FormEvent } from 'react'
 import type { AppApi, EngineMode, KeypadField } from '../contracts'
+import { shown, translate } from '../i18n/translate'
 import { EntryForm, Keypad } from './Keypad'
 import { voiceBlocked } from './mic'
 import { Action, T } from './parts'
-import { useApp } from './store'
+import { useApp, useMicLevel } from './store'
 
 type Panel = 'none' | 'keypad' | 'type'
 
@@ -60,25 +61,38 @@ function quickReplies(app: AppApi): Reply[] {
   }
 }
 
+/** Listening has two faces: waiting for a voice (a still ring), and hearing one (a live or pulsing ring). */
 const STATUS = {
   idle: { icon: Mic, hi: 'दबाकर बोलिए', en: 'Tap and speak', look: 'bg-navy text-white' },
-  listening: { icon: Ear, hi: 'सुन रहे हैं…', en: 'Listening…', look: 'bg-bad text-white animate-pulse ring-8 ring-bad-soft' },
+  listening: { icon: Ear, hi: 'बोलिए, सुन रहे हैं…', en: 'Speak now, listening…', look: 'bg-bad text-white ring-4 ring-bad-soft' },
+  hearing: { icon: AudioLines, hi: 'आवाज़ आ रही है…', en: 'Hearing you…', look: 'bg-bad text-white animate-pulse ring-8 ring-bad-soft' },
   thinking: { icon: LoaderCircle, hi: 'समझ रहे हैं…', en: 'Thinking…', look: 'bg-gold text-white' },
   speaking: { icon: AudioLines, hi: 'बोल रहे हैं…', en: 'Speaking…', look: 'bg-ok text-white ring-8 ring-ok-soft' },
 } as const
 
 function MicButton({ blocked }: { blocked: boolean }) {
-  const { voice, micTap } = useApp()
-  const { icon: Icon, hi, en, look } = STATUS[voice.status]
+  const { voice, micTap, settings } = useApp()
+  const state = voice.status === 'listening' && voice.hearing ? 'hearing' : voice.status
+  const { icon: Icon, hi, en, look } = STATUS[state]
   const Shown = blocked && voice.status === 'idle' ? MicOff : Icon
+  const button = useRef<HTMLButtonElement>(null)
+  /** A live level is coming in (desktop): the ring follows it instead of pulsing. */
+  const [live, setLive] = useState(false)
+  // Drawn straight onto the button 20 times a second, so the app does not re-render for it.
+  const onLevel = useCallback((level: number) => {
+    if (button.current) button.current.style.boxShadow = level > 0 ? `0 0 0 ${6 + Math.round(level * 26)}px var(--color-bad-soft)` : ''
+    setLive(level > 0)
+  }, [])
+  useMicLevel(onLevel)
   return (
     <div className="text-center">
       <button
+        ref={button}
         type="button"
         onClick={micTap}
-        aria-label={`${hi} (${en})`}
-        className={`mx-auto flex size-24 items-center justify-center rounded-full shadow-lg ${
-          blocked && voice.status === 'idle' ? 'bg-muted text-white' : look
+        aria-label={`${shown({ hi, en }, settings.language ?? 'hi').text} (${en})`}
+        className={`mx-auto flex size-24 items-center justify-center rounded-full shadow-lg transition-shadow duration-75 ${
+          blocked && voice.status === 'idle' ? 'bg-muted text-white' : live ? look.replace('animate-pulse', '') : look
         }`}
       >
         <Shown aria-hidden className={`size-11 ${voice.status === 'thinking' ? 'animate-spin' : ''}`} />
@@ -91,7 +105,8 @@ function MicButton({ blocked }: { blocked: boolean }) {
 }
 
 function TypeBox() {
-  const { submitText } = useApp()
+  const { submitText, settings } = useApp()
+  const example = translate('सविता, बचत सौ, किस्त पाँच सौ', settings.language ?? 'hi')
   const [text, setText] = useState('')
   function send(event: FormEvent) {
     event.preventDefault()
@@ -104,7 +119,7 @@ function TypeBox() {
         value={text}
         onChange={(e) => setText(e.target.value)}
         aria-label="लिखकर बोलें (type instead of speaking)"
-        placeholder="Savita bachat sau kisht paanch sau"
+        placeholder={settings.language === 'hi' || settings.language === 'en' || example === null ? 'Savita bachat sau kisht paanch sau' : example}
         className="min-h-14 min-w-0 flex-1 rounded-xl border-2 border-line bg-card px-3"
       />
       <button type="submit" aria-label="भेजें (send)" className="flex size-14 items-center justify-center rounded-xl bg-navy text-white">

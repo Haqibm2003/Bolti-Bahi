@@ -39,7 +39,7 @@ export function Groups() {
                 }`}
               >
                 <span className="min-w-0 flex-1 leading-tight">
-                  <T hi={g.name} en={g.nameLatin} className="block text-lg font-bold" />
+                  <T name hi={g.name} en={g.nameLatin} className="block text-lg font-bold" />
                   <span className="mt-1 block text-base text-muted">
                     <T
                       hi={[g.village, `${g.members} सदस्य`, when.hi].filter(Boolean).join(' · ')}

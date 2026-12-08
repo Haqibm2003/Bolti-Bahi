@@ -16,6 +16,7 @@ import type {
   Member,
   MemberId,
   OpeningBalance,
+  Lang,
   Settings,
 } from '../contracts'
 import { num } from './format'
@@ -45,12 +46,23 @@ export const STORAGE_KEYS = {
 
 export const SPEECH_RATE = { min: 0.7, max: 1.3 } as const
 
+export const LANGUAGES: readonly Lang[] = ['hi', 'mr', 'ta', 'te', 'ml', 'en']
+
 export const DEFAULT_SETTINGS: Readonly<Settings> = Object.freeze({
+  language: null,
   captionsEn: true,
   speechRate: 1,
   handsFree: false,
   forceKeypad: false,
+  speechServer: '',
 })
+
+/** An http(s) address with no trailing slash, or '' when the value is anything else. */
+function serverUrl(value: unknown): string {
+  if (typeof value !== 'string') return ''
+  const url = value.trim().replace(/\/+$/, '')
+  return /^https?:\/\/[^\s/]+(\/\S*)?$/i.test(url) ? url : ''
+}
 
 /** Any value (stored JSON, a merged UI patch) → valid settings, field by field; a bad field takes its default. */
 export function normalizeSettings(value: unknown): Settings {
@@ -58,10 +70,12 @@ export function normalizeSettings(value: unknown): Settings {
   const flag = (x: unknown, fallback: boolean) => (typeof x === 'boolean' ? x : fallback)
   const rate = typeof v.speechRate === 'number' && Number.isFinite(v.speechRate) ? v.speechRate : DEFAULT_SETTINGS.speechRate
   return {
+    language: LANGUAGES.includes(v.language as Lang) ? (v.language as Lang) : null,
     captionsEn: flag(v.captionsEn, DEFAULT_SETTINGS.captionsEn),
     speechRate: Math.min(SPEECH_RATE.max, Math.max(SPEECH_RATE.min, rate)),
     handsFree: flag(v.handsFree, DEFAULT_SETTINGS.handsFree),
     forceKeypad: flag(v.forceKeypad, DEFAULT_SETTINGS.forceKeypad),
+    speechServer: serverUrl(v.speechServer),
   }
 }
 

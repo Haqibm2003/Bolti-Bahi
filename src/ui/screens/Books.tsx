@@ -20,7 +20,7 @@ interface Report {
   body: ReactNode
 }
 
-const name = (m: Member) => <T hi={m.name} en={m.nameLatin} className="font-semibold" />
+const name = (m: Member) => <T name hi={m.name} en={m.nameLatin} className="font-semibold" />
 const TOTAL = <T key="total" hi="कुल" en="Total" />
 
 function Lines({ lines }: { lines: ReportLines }) {
